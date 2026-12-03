@@ -1,0 +1,124 @@
+from fastapi import APIRouter, Depends
+from sqlalchemy import and_, select
+from sqlalchemy.orm import Session, selectinload
+
+from .database import get_db
+from .models import Account, Table, User, now
+from .schemas import CancelIn, ItemIn, PayIn, TableIn
+from .security import admin, auth
+from .services import (
+    active_account,
+    add_item,
+    close_account,
+    fail,
+    open_account,
+    pay,
+    require_account,
+    serialize_account,
+)
+
+router = APIRouter(prefix="/api", tags=["accounts"])
+
+
+@router.get("/tables")
+def tables(user: User = Depends(auth), db: Session = Depends(get_db)):
+    query = (
+        select(Table, Account)
+        .outerjoin(
+            Account, and_(Account.table_id == Table.id, Account.status == "OPEN")
+        )
+        .options(selectinload(Account.items), selectinload(Account.payments))
+        .order_by(Table.number)
+    )
+    return [
+        {
+            "number": table.number,
+            "active": table.active,
+            "account": serialize_account(account, table.number) if account else None,
+        }
+        for table, account in db.execute(query)
+    ]
+
+
+@router.post("/tables/{number}/open")
+def open_table(number: int, user: User = Depends(auth), db: Session = Depends(get_db)):
+    return serialize_account(open_account(db, number, user.id), number)
+
+
+@router.get("/tables/{number}/account")
+def account(number: int, user: User = Depends(auth), db: Session = Depends(get_db)):
+    return serialize_account(require_account(db, number), number)
+
+
+@router.post("/tables/{number}/items")
+def item(
+    number: int, body: ItemIn, user: User = Depends(auth), db: Session = Depends(get_db)
+):
+    i = add_item(db, number, body, user.id)
+    return {"id": i.id, "qty": i.qty, "name": i.product_name}
+
+
+@router.post("/tables/{number}/payments")
+def payment(
+    number: int, body: PayIn, user: User = Depends(auth), db: Session = Depends(get_db)
+):
+    p = pay(db, number, body, user.id)
+    return {
+        "id": p.id,
+        "applied_cents": p.applied_cents,
+        "change_cents": p.change_cents,
+    }
+
+
+@router.post("/tables/{number}/close")
+def close(number: int, user: User = Depends(auth), db: Session = Depends(get_db)):
+    a = close_account(db, number, user.id)
+    return {"id": a.id, "status": a.status, "table_number": number}
+
+
+@router.post("/tables/{number}/cancel")
+def cancel(
+    number: int,
+    body: CancelIn,
+    user: User = Depends(admin),
+    db: Session = Depends(get_db),
+):
+    a = require_account(db, number)
+    if a.items or a.payments:
+        fail("Somente comandas vazias e sem pagamentos podem ser canceladas.")
+    a.status = "CANCELLED"
+    a.cancel_reason = body.reason
+    a.closed_at = now()
+    a.closed_by = user.id
+    db.commit()
+    return {"id": a.id, "status": a.status}
+
+
+@router.post("/tables", status_code=201)
+def create_table(
+    body: TableIn, user: User = Depends(admin), db: Session = Depends(get_db)
+):
+    t = db.query(Table).filter_by(number=body.number).first()
+    if t:
+        if t.active:
+            fail("Essa mesa já está cadastrada.", 409)
+        t.active = True
+    else:
+        t = Table(number=body.number, active=True)
+        db.add(t)
+    db.commit()
+    return {"number": body.number, "active": True}
+
+
+@router.delete("/tables/{number}")
+def deactivate_table(
+    number: int, user: User = Depends(admin), db: Session = Depends(get_db)
+):
+    t = db.query(Table).filter_by(number=number, active=True).first()
+    if not t:
+        fail("Mesa não encontrada.", 404)
+    if active_account(db, number):
+        fail("Encerre a comanda antes de ocultar a mesa.", 409)
+    t.active = False
+    db.commit()
+    return {"number": number, "active": False}

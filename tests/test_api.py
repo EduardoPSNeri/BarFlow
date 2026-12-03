@@ -83,3 +83,84 @@ def test_cancel_empty_and_must_have_reason(setup):
     assert req('POST','/api/tables/3/cancel',{'reason':'Cliente trocou de mesa'}).status_code==200
     assert client.get('/api/tables/3/account').status_code==404
     assert req('POST','/api/tables/3/open').status_code==200
+
+
+def test_table_number_and_idempotency_conflicts(setup):
+    req, client = setup
+    account = req("POST", "/api/tables/8/open").json()
+    assert account["table_number"] == 8
+    assert client.get("/api/tables/8/account").json() == account
+    table = next(row for row in client.get("/api/tables").json() if row["number"] == 8)
+    assert table["account"] == account
+
+    product = req("POST", "/api/products", {
+        "name": "Cerveja", "price_cents": 800, "stock_qty": 4,
+    }).json()
+    item = {"product_id": product["id"], "qty": 1, "request_id": "pedido-0001"}
+    first = req("POST", "/api/tables/8/items", item)
+    assert first.status_code == 200
+    assert req("POST", "/api/tables/8/items", item).json() == first.json()
+    assert req("POST", "/api/tables/8/items", {**item, "qty": 2}).status_code == 409
+
+    assert req("POST", "/api/cash/open", {"starting_cash_cents": 0}).status_code == 200
+    payment = {"method": "pix", "received_cents": 800, "request_id": "pagamento-0001"}
+    first = req("POST", "/api/tables/8/payments", payment)
+    assert first.status_code == 200
+    assert req("POST", "/api/tables/8/payments", payment).json() == first.json()
+    assert req("POST", "/api/tables/8/payments", {
+        **payment, "method": "cartao",
+    }).status_code == 409
+
+
+def test_simultaneous_cash_opening_and_payments(setup):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    req, client = setup
+    gate = Barrier(2)
+
+    def open_cash(_):
+        gate.wait(timeout=5)
+        return req("POST", "/api/cash/open", {"starting_cash_cents": 0}).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(open_cash, range(2))) == [200, 400]
+
+    product = req("POST", "/api/products", {
+        "name": "Suco", "price_cents": 800, "stock_qty": 4,
+    }).json()
+    assert req("POST", "/api/tables/6/open").status_code == 200
+    assert req("POST", "/api/tables/6/items", {
+        "product_id": product["id"], "qty": 1, "request_id": "suco-0001",
+    }).status_code == 200
+
+    def pay(index):
+        gate.wait(timeout=5)
+        return req("POST", "/api/tables/6/payments", {
+            "method": "pix", "received_cents": 800, "request_id": f"pix-turno-{index}",
+        }).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(pay, range(2))) == [200, 400]
+
+    account = client.get("/api/tables/6/account").json()
+    assert account["due_cents"] == 0
+    assert len(account["payments"]) == 1
+    assert account["paid_cents"] == 800
+
+
+def test_product_metadata_conflict_preserves_stock_audit(setup):
+    req, client = setup
+    first = {"name": "Primeiro", "price_cents": 400, "stock_qty": 3}
+    second = {**first, "name": "Segundo", "stock_qty": 0}
+    created = req("POST", "/api/products", first)
+    assert created.status_code == 200
+    other = req("POST", "/api/products", second)
+    assert other.status_code == 200
+    product_id = other.json()["id"]
+    assert req("PUT", f"/api/products/{product_id}", {
+        **second, "name": first["name"],
+    }).status_code == 409
+    assert req("POST", "/api/products", first).status_code == 409
+    movements = client.get("/api/stock/movements").json()
+    assert [(row["product"], row["delta"]) for row in movements] == [("Primeiro", 3)]
