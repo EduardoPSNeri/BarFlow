@@ -20,3 +20,11 @@ def initialize_schema() -> None:
                     )
                 )
         Base.metadata.create_all(connection)
+        # create_all não adiciona índices às tabelas que já existem.
+        for statement in (
+            "CREATE INDEX IF NOT EXISTS ix_accounts_closed_at ON accounts (status, closed_at)",
+            "CREATE INDEX IF NOT EXISTS ix_payments_created_at ON payments (created_at)",
+            "CREATE INDEX IF NOT EXISTS ix_cash_expenses_created_at ON cash_expenses (created_at)",
+            "CREATE INDEX IF NOT EXISTS ix_cash_shifts_opened_at ON cash_shifts (opened_at)",
+        ):
+            connection.exec_driver_sql(statement)

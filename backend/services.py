@@ -32,10 +32,12 @@ def active_account(db: Session, number: int) -> Account | None:
     )
 
 
-def require_account(db: Session, number: int) -> Account:
+def require_account(db: Session, number: int, account_id: int | None = None) -> Account:
     a = active_account(db, number)
     if not a:
         fail("Mesa sem comanda aberta.", 404)
+    if account_id is not None and a.id != account_id:
+        fail("A comanda da mesa mudou. Atualize a página.", 409)
     return a
 
 
@@ -102,15 +104,17 @@ def open_account(db: Session, number: int, user_id: int) -> Account:
     return a
 
 
-def add_item(db: Session, number: int, data: ItemIn, user_id: int) -> OrderItem:
+def add_item(
+    db: Session, number: int, data: ItemIn, user_id: int, account_id: int | None = None
+) -> OrderItem:
     existing = db.query(OrderItem).filter_by(idempotency_key=data.request_id).first()
     if existing:
-        if existing.account_id != require_account(db, number).id:
+        if existing.account_id != require_account(db, number, account_id).id:
             fail("Identificador reutilizado em outra comanda.", 409)
         if (existing.product_id, existing.qty) != (data.product_id, data.qty):
             fail("Identificador reutilizado com dados diferentes.", 409)
         return existing
-    a = require_account(db, number)
+    a = require_account(db, number, account_id)
     product = db.get(Product, data.product_id)
     if not product or not product.active:
         fail("Produto indisponível.", 404)
@@ -136,10 +140,12 @@ def current_shift(db: Session) -> CashShift | None:
     return db.query(CashShift).filter_by(status="OPEN").first()
 
 
-def pay(db: Session, number: int, data: PayIn, user_id: int) -> Payment:
+def pay(
+    db: Session, number: int, data: PayIn, user_id: int, account_id: int | None = None
+) -> Payment:
     existing = db.query(Payment).filter_by(idempotency_key=data.request_id).first()
     if existing:
-        if existing.account_id != require_account(db, number).id:
+        if existing.account_id != require_account(db, number, account_id).id:
             fail("Identificador reutilizado em outra comanda.", 409)
         if (existing.method, existing.received_cents) != (
             data.method,
@@ -150,7 +156,7 @@ def pay(db: Session, number: int, data: PayIn, user_id: int) -> Payment:
     shift = current_shift(db)
     if not shift:
         fail("Abra o caixa antes de registrar pagamentos.")
-    a = require_account(db, number)
+    a = require_account(db, number, account_id)
     due = unpaid_cents(a)
     if due <= 0:
         fail("Comanda sem saldo pendente.")
@@ -177,8 +183,10 @@ def pay(db: Session, number: int, data: PayIn, user_id: int) -> Payment:
     return p
 
 
-def close_account(db: Session, number: int, user_id: int) -> Account:
-    a = require_account(db, number)
+def close_account(
+    db: Session, number: int, user_id: int, account_id: int | None = None
+) -> Account:
+    a = require_account(db, number, account_id)
     if not a.items:
         fail("Não é possível encerrar uma comanda vazia.")
     if unpaid_cents(a) > 0:

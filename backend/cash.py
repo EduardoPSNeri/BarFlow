@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .database import get_db
@@ -8,16 +9,16 @@ from .security import admin, auth
 from .services import current_shift, fail
 
 router = APIRouter(prefix="/api", tags=["cash"])
+PAYMENT_METHODS = ("dinheiro", "pix", "cartao")
 
 
 def money_totals(pays, expenses, start=0):
     receipts = {
-        k: sum(p.applied_cents for p in pays if p.method == k)
-        for k in ("dinheiro", "pix", "cartao")
+        k: sum(p.applied_cents for p in pays if p.method == k) for k in PAYMENT_METHODS
     }
     spent = {
         k: sum(e.amount_cents for e in expenses if e.method == k)
-        for k in ("dinheiro", "pix", "cartao")
+        for k in PAYMENT_METHODS
     }
     return {
         "receipts_cents": receipts,
@@ -32,14 +33,22 @@ def money_totals(pays, expenses, start=0):
 
 def ledger_rows(db, pays, expenses):
     rows = []
+    table_numbers = {}
+    if pays:
+        table_numbers = dict(
+            db.execute(
+                select(Account.id, Table.number)
+                .join(Table, Table.id == Account.table_id)
+                .where(Account.id.in_({payment.account_id for payment in pays}))
+            ).all()
+        )
     for p in pays:
-        account = db.get(Account, p.account_id)
-        table = db.get(Table, account.table_id) if account else None
+        table_number = table_numbers.get(p.account_id, "?")
         rows.append(
             {
                 "id": "P" + str(p.id),
                 "kind": "entrada",
-                "description": f"Pagamento comanda #{p.account_id} / Mesa {table.number if table else '?'}",
+                "description": f"Pagamento comanda #{p.account_id} / Mesa {table_number}",
                 "category": "Venda",
                 "method": p.method,
                 "amount_cents": p.applied_cents,

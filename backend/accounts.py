@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -18,6 +20,7 @@ from .services import (
 )
 
 router = APIRouter(prefix="/api", tags=["accounts"])
+ExpectedAccount = Annotated[int | None, Query(gt=0)]
 
 
 @router.get("/tables")
@@ -52,17 +55,25 @@ def account(number: int, user: User = Depends(auth), db: Session = Depends(get_d
 
 @router.post("/tables/{number}/items")
 def item(
-    number: int, body: ItemIn, user: User = Depends(auth), db: Session = Depends(get_db)
+    number: int,
+    body: ItemIn,
+    user: User = Depends(auth),
+    db: Session = Depends(get_db),
+    account_id: ExpectedAccount = None,
 ):
-    i = add_item(db, number, body, user.id)
+    i = add_item(db, number, body, user.id, account_id)
     return {"id": i.id, "qty": i.qty, "name": i.product_name}
 
 
 @router.post("/tables/{number}/payments")
 def payment(
-    number: int, body: PayIn, user: User = Depends(auth), db: Session = Depends(get_db)
+    number: int,
+    body: PayIn,
+    user: User = Depends(auth),
+    db: Session = Depends(get_db),
+    account_id: ExpectedAccount = None,
 ):
-    p = pay(db, number, body, user.id)
+    p = pay(db, number, body, user.id, account_id)
     return {
         "id": p.id,
         "applied_cents": p.applied_cents,
@@ -71,8 +82,13 @@ def payment(
 
 
 @router.post("/tables/{number}/close")
-def close(number: int, user: User = Depends(auth), db: Session = Depends(get_db)):
-    a = close_account(db, number, user.id)
+def close(
+    number: int,
+    user: User = Depends(auth),
+    db: Session = Depends(get_db),
+    account_id: ExpectedAccount = None,
+):
+    a = close_account(db, number, user.id, account_id)
     return {"id": a.id, "status": a.status, "table_number": number}
 
 
@@ -82,8 +98,9 @@ def cancel(
     body: CancelIn,
     user: User = Depends(admin),
     db: Session = Depends(get_db),
+    account_id: ExpectedAccount = None,
 ):
-    a = require_account(db, number)
+    a = require_account(db, number, account_id)
     if a.items or a.payments:
         fail("Somente comandas vazias e sem pagamentos podem ser canceladas.")
     a.status = "CANCELLED"

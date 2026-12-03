@@ -164,3 +164,75 @@ def test_product_metadata_conflict_preserves_stock_audit(setup):
     assert req("POST", "/api/products", first).status_code == 409
     movements = client.get("/api/stock/movements").json()
     assert [(row["product"], row["delta"]) for row in movements] == [("Primeiro", 3)]
+
+
+def test_stale_account_action_cannot_cancel_a_reopened_table(setup):
+    req, client = setup
+    old = req("POST", "/api/tables/5/open").json()["id"]
+    assert req("POST", f"/api/tables/5/cancel?account_id={old}", {
+        "reason": "Abertura por engano",
+    }).status_code == 200
+    current = req("POST", "/api/tables/5/open").json()["id"]
+    assert old != current
+    assert req("POST", f"/api/tables/5/cancel?account_id={old}", {
+        "reason": "Abertura por engano",
+    }).status_code == 409
+    assert client.get("/api/tables/5/account").json()["id"] == current
+
+
+def test_finance_dates_and_csv_match_local_business_day(setup):
+    import csv
+    from datetime import datetime, timezone
+    from io import StringIO
+
+    from backend.database import SessionLocal
+    from backend.models import CashExpense, CashShift, User
+
+    req, client = setup
+    assert req("POST", "/api/cash/open", {"starting_cash_cents": 0}).status_code == 200
+    with SessionLocal() as db:
+        shift = db.query(CashShift).one()
+        user = db.query(User).one()
+        for hour, minute, day, description in [
+            (2, 59, 3, "Dia anterior"),
+            (3, 0, 3, '=1+1;"Despesa"'),
+            (3, 0, 4, "Dia seguinte"),
+        ]:
+            db.add(CashExpense(
+                cash_shift_id=shift.id, created_by=user.id,
+                created_at=datetime(2026, 12, day, hour, minute, tzinfo=timezone.utc),
+                category="Operação", description=description, amount_cents=1250, method="pix",
+            ))
+        db.commit()
+
+    dates = {"start": "2026-12-03", "end": "2026-12-03"}
+    report = client.get("/api/reports/finance", params=dates)
+    assert report.status_code == 200
+    assert report.json()["total_expenses_cents"] == 1250
+    assert len(report.json()["rows"]) == 1
+    response = client.get("/api/reports/finance/csv", params=dates)
+    assert response.status_code == 200
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="barflow-caixa-2026-12-03-2026-12-03.csv"'
+    )
+    assert response.content.startswith(b"\xef\xbb\xbf")
+    rows = list(csv.reader(StringIO(response.content.decode("utf-8-sig")), delimiter=";"))
+    assert len(rows) == 2
+    assert rows[1] == [
+        "03/12/2026 00:00:00", "Saída", "'=1+1;\"Despesa\"",
+        "Operação", "Pix", "-12,50",
+    ]
+    assert client.get("/api/reports/finance/csv", params={
+        **dates, "end": "2026-12-02",
+    }).status_code == 400
+
+    operator = TestClient(client.app)
+    with operator:
+        assert operator.get("/api/reports/finance/csv", params=dates).status_code == 401
+        assert req("POST", "/api/users", {
+            "username": "operador", "password": "senha-teste", "role": "CAIXA",
+        }).status_code == 200
+        assert operator.post("/api/auth/login", json={
+            "username": "operador", "password": "senha-teste",
+        }).status_code == 200
+        assert operator.get("/api/reports/finance/csv", params=dates).status_code == 403
