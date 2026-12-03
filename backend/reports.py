@@ -1,0 +1,222 @@
+import csv
+from datetime import date, datetime, time, timedelta, timezone
+from io import StringIO
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends, Response
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from .cash import PAYMENT_METHODS, ledger_rows, money_totals
+from .database import get_db
+from .models import (
+    Account,
+    CashExpense,
+    CashShift,
+    OrderItem,
+    Payment,
+    Table,
+    User,
+    now,
+)
+from .security import admin
+from .services import fail
+
+router = APIRouter(prefix="/api", tags=["reports"])
+TZ = ZoneInfo("America/Sao_Paulo")
+
+
+def report_dates(start: str | None, end: str | None) -> tuple[date, date]:
+    try:
+        first = (
+            datetime.strptime(start, "%Y-%m-%d").date()
+            if start
+            else now().astimezone(TZ).date()
+        )
+        last = datetime.strptime(end, "%Y-%m-%d").date() if end else first
+    except ValueError:
+        fail("Datas inválidas. Use AAAA-MM-DD.")
+    if not first <= last < date.max or (last - first).days > 365:
+        fail("Intervalo inválido: máximo de 366 dias.")
+    return first, last
+
+
+def utc_bounds(first: date, last: date) -> tuple[datetime, datetime]:
+    # O SQLite armazena timestamps UTC sem o deslocamento.
+    return tuple(
+        datetime.combine(day, time.min, TZ)
+        .astimezone(timezone.utc)
+        .replace(tzinfo=None)
+        for day in (first, last + timedelta(days=1))
+    )
+
+
+def within_period(column, bounds: tuple[datetime, datetime]):
+    start, end = bounds
+    return (column >= start, column < end)
+
+
+def sales_totals(db: Session, *conditions) -> tuple[int, int]:
+    count, total = db.execute(
+        select(
+            func.count(func.distinct(Account.id)),
+            func.coalesce(func.sum(OrderItem.unit_price_cents * OrderItem.qty), 0),
+        )
+        .outerjoin(OrderItem, OrderItem.account_id == Account.id)
+        .where(Account.status == "CLOSED", *conditions)
+    ).one()
+    return count, total
+
+
+def open_account_count(db: Session) -> int:
+    return db.scalar(select(func.count(Account.id)).where(Account.status == "OPEN"))
+
+
+@router.get("/reports/summary")
+def report(user: User = Depends(admin), db: Session = Depends(get_db)):
+    total_count, gross_sales = sales_totals(db)
+    today = now().astimezone(TZ).date()
+    today_count, today_sales = sales_totals(
+        db, *within_period(Account.closed_at, utc_bounds(today, today))
+    )
+    receipts = dict(
+        db.execute(
+            select(Payment.method, func.sum(Payment.applied_cents)).group_by(
+                Payment.method
+            )
+        ).all()
+    )
+    recent = (
+        select(Account.id, Account.closed_at, Account.table_id)
+        .where(Account.status == "CLOSED")
+        .order_by(Account.id.desc())
+        .limit(100)
+        .subquery()
+    )
+    history = db.execute(
+        select(
+            recent.c.id,
+            recent.c.closed_at,
+            Table.number,
+            func.coalesce(func.sum(OrderItem.unit_price_cents * OrderItem.qty), 0),
+        )
+        .join(Table, Table.id == recent.c.table_id)
+        .outerjoin(OrderItem, OrderItem.account_id == recent.c.id)
+        .group_by(recent.c.id, recent.c.closed_at, Table.number)
+        .order_by(recent.c.id.desc())
+    )
+    return {
+        "closed_accounts": total_count,
+        "gross_sales_cents": gross_sales,
+        "today_sales_cents": today_sales,
+        "today_closed_accounts": today_count,
+        "payments_cents": {
+            method: receipts.get(method, 0) for method in PAYMENT_METHODS
+        },
+        "open_accounts": open_account_count(db),
+        "history": [
+            {
+                "id": account_id,
+                "table_number": number,
+                "closed_at": closed_at.isoformat() if closed_at else None,
+                "total_cents": total,
+            }
+            for account_id, closed_at, number, total in history
+        ],
+    }
+
+
+def period_movements(db: Session, bounds: tuple[datetime, datetime]):
+    payments = db.scalars(
+        select(Payment).where(*within_period(Payment.created_at, bounds))
+    ).all()
+    expenses = db.scalars(
+        select(CashExpense).where(*within_period(CashExpense.created_at, bounds))
+    ).all()
+    return payments, expenses
+
+
+@router.get("/reports/finance")
+def finance_report(
+    start: str | None = None,
+    end: str | None = None,
+    user: User = Depends(admin),
+    db: Session = Depends(get_db),
+):
+    first, last = report_dates(start, end)
+    bounds = utc_bounds(first, last)
+    payments, expenses = period_movements(db, bounds)
+    account_count, sales = sales_totals(db, *within_period(Account.closed_at, bounds))
+    shifts = db.scalar(
+        select(func.count(CashShift.id)).where(
+            *within_period(CashShift.opened_at, bounds)
+        )
+    )
+    return {
+        "start": str(first),
+        "end": str(last),
+        "closed_accounts": account_count,
+        "closed_sales_cents": sales,
+        "open_accounts": open_account_count(db),
+        "shifts": shifts,
+        "rows": ledger_rows(db, payments, expenses),
+        **money_totals(payments, expenses),
+    }
+
+
+def spreadsheet_text(value: str) -> str:
+    if value.lstrip().startswith(("=", "+", "-", "@")) or value.startswith(
+        ("\t", "\r", "\n")
+    ):
+        return "'" + value
+    return value
+
+
+@router.get("/reports/finance/csv")
+def export_finance(
+    start: str | None = None,
+    end: str | None = None,
+    user: User = Depends(admin),
+    db: Session = Depends(get_db),
+):
+    first, last = report_dates(start, end)
+    payments, expenses = period_movements(db, utc_bounds(first, last))
+    output = StringIO(newline="")
+    writer = csv.writer(output, delimiter=";")
+    writer.writerow(
+        (
+            "Data e hora (Brasília)",
+            "Tipo",
+            "Descrição",
+            "Categoria",
+            "Forma",
+            "Valor (R$)",
+        )
+    )
+    for row in ledger_rows(db, payments, expenses):
+        local_time = (
+            datetime.fromisoformat(row["created_at"])
+            .replace(tzinfo=timezone.utc)
+            .astimezone(TZ)
+        )
+        outgoing = row["kind"] == "saida"
+        reais, cents = divmod(row["amount_cents"], 100)
+        writer.writerow(
+            (
+                local_time.strftime("%d/%m/%Y %H:%M:%S"),
+                "Saída" if outgoing else "Entrada",
+                spreadsheet_text(row["description"]),
+                spreadsheet_text(row["category"]),
+                {"dinheiro": "Dinheiro", "pix": "Pix", "cartao": "Cartão"}[
+                    row["method"]
+                ],
+                f"{'-' if outgoing else ''}{reais},{cents:02d}",
+            )
+        )
+    return Response(
+        content=output.getvalue().encode("utf-8-sig"),
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": f'attachment; filename="barflow-caixa-{first}-{last}.csv"'
+        },
+    )

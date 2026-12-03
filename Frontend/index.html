@@ -37,6 +37,21 @@
   <div class="footerhint"><span>Uma comanda aberta por mesa.</span><span>Selecione qualquer mesa para continuar.</span></div>
  </div>
  </section>
+   <dialog id="cancel-account-dialog" class="panel formblock" aria-labelledby="cancel-account-title">
+    <form id="cancel-account-form">
+      <h2 id="cancel-account-title">Cancelar comanda vazia</h2>
+      <p id="cancel-account-context"></p>
+      <div class="field">
+        <label for="cancel-account-reason">Motivo do cancelamento</label>
+        <input id="cancel-account-reason" required minlength="5" maxlength="250">
+      </div>
+      <p id="cancel-account-error" class="notice warn" role="alert" hidden></p>
+      <div class="actions">
+        <button id="cancel-account-back" class="btn secondary" type="button">Voltar</button>
+        <button id="cancel-account-confirm" class="btn" type="submit">Confirmar cancelamento</button>
+      </div>
+    </form>
+   </dialog>
    <div id="feedback" class="notice info feedback" role="status" aria-live="polite" hidden></div>
    <p class="note-demo">ⓘ Aplicação local: dados persistidos em SQLite. Não há integração com bancos, Pix ou cartão.</p>
   </main>

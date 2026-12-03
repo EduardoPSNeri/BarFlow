@@ -31,6 +31,53 @@ function cart(account){let list=$('order-items');list.replaceChildren();if(!acco
   for(const item of account.items){let row=element('div',undefined,'cartline'),a=element('div'),b=element('strong',item.name),sm=element('small',item.qty+' × '+money(item.price_cents)),p=element('span',money(item.qty*item.price_cents),'price');a.append(b,sm);row.append(a,p);list.append(row);}
   $('order-total').textContent=money(account.total_cents);
 }
+function accountAction(number, action, accountId) {
+  return '/tables/' + number + '/' + action + '?account_id=' + accountId;
+}
+
+function cancelEmptyAccount(table) {
+  const dialog = $('cancel-account-dialog');
+  const form = $('cancel-account-form');
+  const feedback = $('cancel-account-error');
+  const confirmButton = $('cancel-account-confirm');
+  const back = $('cancel-account-back');
+  form.reset();
+  feedback.hidden = true;
+  $('cancel-account-context').textContent = 'Mesa ' + table.number + ' · Comanda #' + table.account.id;
+  back.onclick = () => dialog.close();
+  dialog.oncancel = (event) => {
+    if (confirmButton.disabled) event.preventDefault();
+  };
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (confirmButton.disabled) return;
+    const reason = $('cancel-account-reason').value.trim();
+    if (reason.length < 5) {
+      feedback.textContent = 'Informe um motivo com pelo menos cinco caracteres.';
+      feedback.hidden = false;
+      return;
+    }
+    confirmButton.disabled = back.disabled = true;
+    try {
+      await api(accountAction(table.number, 'cancel', table.account.id), 'POST', { reason });
+      dialog.close();
+      await tables();
+      $('tables').querySelector('[data-table="' + table.number + '"] button')?.focus();
+      notify('Comanda cancelada.', 'good');
+    } catch (error) {
+      if (dialog.open) {
+        feedback.textContent = error.message;
+        feedback.hidden = false;
+      } else {
+        notify(error.message, 'warn');
+      }
+    } finally {
+      confirmButton.disabled = back.disabled = false;
+    }
+  };
+  dialog.showModal();
+}
+
 async function tables(){
   const state=(await api('/tables')).filter(t=>t.active);
   const occupied=state.filter(t=>t.account).length;
@@ -43,6 +90,7 @@ async function tables(){
   }catch(err){notify(err.message,'warn');}};
   for(const t of state){
     const card=element('article',undefined,'tablecard'+(t.account?' occupied':''));
+    card.dataset.table = t.number;
     const upper=element('div',undefined,'tableupper');upper.append(element('b','Mesa '+t.number),element('span',t.account?'● ABERTA':'● FECHADA','status '+(t.account?'free':'busy')));
     const info=element('p',t.account?'Comanda #'+t.account.id+' · Saldo '+money(t.account.due_cents):'Sem comanda aberta');
     const btn=element('button',t.account?'Acessar comanda':'Abrir mesa');btn.className='btn';
@@ -54,6 +102,12 @@ async function tables(){
     if(me.role==='ADMINISTRADOR'&&!t.account){const remove=element('button','Ocultar mesa');remove.type='button';remove.className='cancel-action';
       remove.onclick=async()=>{if(!confirm('Ocultar a mesa '+t.number+'? O histórico será preservado.'))return;
       try{await api('/tables/'+t.number,'DELETE');await tables();}catch(e){notify(e.message,'warn');}};card.append(remove);}
+    if (me.role === 'ADMINISTRADOR' && t.account && !t.account.items.length && !t.account.payments.length) {
+      const cancel = element('button', 'Cancelar comanda vazia', 'cancel-action');
+      cancel.type = 'button';
+      cancel.onclick = () => cancelEmptyAccount(t);
+      card.append(cancel);
+    }
     $('tables').append(card);
   }
 }
@@ -61,10 +115,15 @@ async function orders(){let account=await context();if(!account)return;
   const products=(await api('/products')).filter(p=>p.active);let select=$('product');select.replaceChildren();
   for(const p of products){let option=element('option',p.name+' — '+money(p.price_cents));option.value=p.id;select.append(option);}
   const price=()=>{$('unit-price').value=money(products.find(p=>String(p.id)===select.value)?.price_cents||0);};select.onchange=price;price();cart(account);
-  $('order-form').onsubmit=async(e)=>{e.preventDefault();try{
+  const orderForm = $('order-form');
+  const orderSubmit = orderForm.querySelector('button[type="submit"]');
+  orderForm.onsubmit=async(e)=>{e.preventDefault();
+    if (orderSubmit.disabled) return;
+    orderSubmit.disabled = true;
+    try{
     const qty=Number($('quantity').value);if(!Number.isInteger(qty)||qty<=0||qty>999)throw Error('Informe quantidade inteira de 1 a 999.');
-    await api('/tables/'+tableNo+'/items','POST',{product_id:Number(select.value),qty,request_id:crypto.randomUUID()});account=await api('/tables/'+tableNo+'/account');cart(account);notify('✓ Item registrado na comanda.','good');
-  }catch(error){notify('⚠ '+error.message,'warn');}};
+    await api(accountAction(tableNo, 'items', account.id),'POST',{product_id:Number(select.value),qty,request_id:crypto.randomUUID()});account=await api('/tables/'+tableNo+'/account');cart(account);notify('✓ Item registrado na comanda.','good');
+  }catch(error){notify('⚠ '+error.message,'warn');}finally{orderSubmit.disabled = false;}};
   $('to-payments').href=qs('pagamentos',tableNo);
 }
 function payRender(account){
@@ -84,11 +143,16 @@ async function payments(){
   $('payment-table-go').onclick=()=>{if(selector.value){sessionStorage.setItem('barflow-current-table',selector.value);location.href=qs('pagamentos',Number(selector.value));}else notify('Selecione uma comanda.','warn');};
   if(!listed.some(t=>t.number===tableNo)){$('flow-panel').hidden=true;$('empty-state').hidden=true;return;}
   let account=await context();if(!account)return;payRender(account);$('back-to-orders').href=qs('pedidos',tableNo);
-  $('pay-form').onsubmit=async(e)=>{e.preventDefault();try{
-    const r=await api('/tables/'+tableNo+'/payments','POST',{method:$('pay-method').value,received_cents:cents($('pay-value').value),request_id:crypto.randomUUID()});
+  const paymentForm = $('pay-form');
+  const paymentSubmit = paymentForm.querySelector('button[type="submit"]');
+  paymentForm.onsubmit=async(e)=>{e.preventDefault();
+    if (paymentSubmit.disabled) return;
+    paymentSubmit.disabled = true;
+    try{
+    const r=await api(accountAction(tableNo, 'payments', account.id),'POST',{method:$('pay-method').value,received_cents:cents($('pay-value').value),request_id:crypto.randomUUID()});
     account=await api('/tables/'+tableNo+'/account');payRender(account);$('pay-value').value='';notify('Pagamento registrado: '+money(r.applied_cents)+(r.change_cents?' · Troco '+money(r.change_cents):''),'good');
-  }catch(err){notify(err.message,'warn');}};
-  $('closebutton').onclick=async()=>{try{await api('/tables/'+tableNo+'/close','POST');sessionStorage.removeItem('barflow-current-table');location.href='index.html';}catch(err){notify(err.message,'warn');}};
+  }catch(err){notify(err.message,'warn');}finally{paymentSubmit.disabled = false;}};
+  $('closebutton').onclick=async()=>{try{await api(accountAction(tableNo, 'close', account.id),'POST');sessionStorage.removeItem('barflow-current-table');location.href='index.html';}catch(err){notify(err.message,'warn');}};
 }
 function tableRow(table,cells){let tr=element('tr');for(const c of cells)tr.append(element('td',String(c)));table.append(tr);}
 async function stock(){const products=await api('/products');let list=$('product-list');list.replaceChildren();for(const p of products){let tr=element('tr');for(const txt of [p.name,money(p.price_cents),p.stock_qty,p.track_stock?'Sim':'Não',p.active?'Ativo':'Inativo'])tr.append(element('td',String(txt)));list.append(tr);}
@@ -123,21 +187,47 @@ async function cash(){
 }
 function centsOrZero(s){return String(s).trim()==='0'?0:cents(s);}
 async function reports(){
+  const businessDateTime = (timestamp) => timestamp
+    ? new Date(timestamp + 'Z').toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+    : '—';
   const data=await api('/reports/summary');$('closed-count').textContent=data.closed_accounts;$('report-sales').textContent=money(data.gross_sales_cents);
   $('open-count').textContent=data.open_accounts;$('today-sales').textContent=money(data.today_sales_cents);
   for(const [method,n] of Object.entries(data.payments_cents))$(method+'-report').textContent=money(n);
-  $('report-list').replaceChildren();for(const row of data.history)tableRow($('report-list'),['#'+row.id,'Mesa '+row.table_number,money(row.total_cents),new Date(row.closed_at+'Z').toLocaleString('pt-BR')]);
-  const today=new Date().toLocaleDateString('en-CA');$('report-start').value=today;$('report-end').value=today;
+  $('report-list').replaceChildren();for(const row of data.history)tableRow($('report-list'),['#'+row.id,'Mesa '+row.table_number,money(row.total_cents),businessDateTime(row.closed_at)]);
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+  $('report-start').value = today;
+  $('report-end').value = today;
+  const periodForm = $('report-period');
+  const consult = periodForm.querySelector('button[type="submit"]');
+  const exportLink = $('report-export');
   async function draw(){const start=$('report-start').value,end=$('report-end').value;
     const data=await api('/reports/finance?start='+encodeURIComponent(start)+'&end='+encodeURIComponent(end));
     $('period-in').textContent=money(data.total_receipts_cents);$('period-out').textContent=money(data.total_expenses_cents);
     $('period-net').textContent=money(data.net_operations_cents);$('period-closed').textContent=money(data.closed_sales_cents);
     $('period-ledger').replaceChildren();
-    for(const r of data.rows)tableRow($('period-ledger'),[new Date(r.created_at+'Z').toLocaleString('pt-BR'),r.kind==='entrada'?'ENTRADA':'SAÍDA',r.description,r.method,(r.kind==='saida'?'- ':'+ ')+money(r.amount_cents)]);
+    for(const r of data.rows)tableRow($('period-ledger'),[businessDateTime(r.created_at),r.kind==='entrada'?'ENTRADA':'SAÍDA',r.description,r.method,(r.kind==='saida'?'- ':'+ ')+money(r.amount_cents)]);
     if(!data.rows.length)tableRow($('period-ledger'),['Sem movimentações no período','','','','']);
+    exportLink.href = '/api/reports/finance/csv?' + new URLSearchParams({ start: data.start, end: data.end });
+    exportLink.hidden = false;
   }
-  $('report-period').onsubmit=async e=>{e.preventDefault();try{await draw();}catch(err){notify(err.message,'warn');}};
-  await draw();
+  async function consultPeriod() {
+    if (consult.disabled) return;
+    consult.disabled = true;
+    exportLink.hidden = true;
+    try {
+      await draw();
+      $('feedback').hidden = true;
+    } catch (error) {
+      notify(error.message, 'warn');
+    } finally {
+      consult.disabled = false;
+    }
+  }
+  periodForm.onsubmit = (event) => {
+    event.preventDefault();
+    consultPeriod();
+  };
+  await consultPeriod();
 }
 async function users(){let users=await api('/users');for(const u of users)tableRow($('user-list'),[u.username,u.role,u.active?'Ativo':'Inativo']);
   $('user-form').onsubmit=async e=>{e.preventDefault();try{await api('/users','POST',{username:$('new-username').value,password:$('new-password').value,role:$('new-role').value});location.reload();}catch(err){notify(err.message,'warn');}};
