@@ -69,7 +69,8 @@ jobs:
         with:
           python-version: "3.12"
       - name: Preparar rodas de instalação
-        run: python -m pip download --only-binary=:all: -r requirements.txt -d wheelhouse
+        run: |
+          python -m pip download --only-binary=:all: -r requirements.txt -d wheelhouse
       - name: Instalar com pacotes locais e validar SQLite
         shell: powershell
         run: |
