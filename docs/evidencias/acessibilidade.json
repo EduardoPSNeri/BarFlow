@@ -1,0 +1,204 @@
+{
+  "version": "4.14.1",
+  "tags": [
+    "wcag2a",
+    "wcag2aa",
+    "wcag21a",
+    "wcag21aa",
+    "wcag22aa"
+  ],
+  "results": [
+    {
+      "width": 360,
+      "theme": "light",
+      "route": "index.html",
+      "violations": []
+    },
+    {
+      "width": 360,
+      "theme": "light",
+      "route": "pedidos.html?mesa=4",
+      "violations": []
+    },
+    {
+      "width": 360,
+      "theme": "light",
+      "route": "pagamentos.html?mesa=4",
+      "violations": []
+    },
+    {
+      "width": 360,
+      "theme": "light",
+      "route": "caixa.html",
+      "violations": []
+    },
+    {
+      "width": 360,
+      "theme": "light",
+      "route": "estoque.html",
+      "violations": []
+    },
+    {
+      "width": 360,
+      "theme": "light",
+      "route": "relatorios.html",
+      "violations": []
+    },
+    {
+      "width": 360,
+      "theme": "light",
+      "route": "usuarios.html",
+      "violations": []
+    },
+    {
+      "width": 360,
+      "theme": "light",
+      "route": "auditoria.html",
+      "violations": []
+    },
+    {
+      "width": 360,
+      "theme": "dark",
+      "route": "index.html",
+      "violations": []
+    },
+    {
+      "width": 360,
+      "theme": "dark",
+      "route": "pedidos.html?mesa=4",
+      "violations": []
+    },
+    {
+      "width": 360,
+      "theme": "dark",
+      "route": "pagamentos.html?mesa=4",
+      "violations": []
+    },
+    {
+      "width": 360,
+      "theme": "dark",
+      "route": "caixa.html",
+      "violations": []
+    },
+    {
+      "width": 360,
+      "theme": "dark",
+      "route": "estoque.html",
+      "violations": []
+    },
+    {
+      "width": 360,
+      "theme": "dark",
+      "route": "relatorios.html",
+      "violations": []
+    },
+    {
+      "width": 360,
+      "theme": "dark",
+      "route": "usuarios.html",
+      "violations": []
+    },
+    {
+      "width": 360,
+      "theme": "dark",
+      "route": "auditoria.html",
+      "violations": []
+    },
+    {
+      "width": 1366,
+      "theme": "light",
+      "route": "index.html",
+      "violations": []
+    },
+    {
+      "width": 1366,
+      "theme": "light",
+      "route": "pedidos.html?mesa=4",
+      "violations": []
+    },
+    {
+      "width": 1366,
+      "theme": "light",
+      "route": "pagamentos.html?mesa=4",
+      "violations": []
+    },
+    {
+      "width": 1366,
+      "theme": "light",
+      "route": "caixa.html",
+      "violations": []
+    },
+    {
+      "width": 1366,
+      "theme": "light",
+      "route": "estoque.html",
+      "violations": []
+    },
+    {
+      "width": 1366,
+      "theme": "light",
+      "route": "relatorios.html",
+      "violations": []
+    },
+    {
+      "width": 1366,
+      "theme": "light",
+      "route": "usuarios.html",
+      "violations": []
+    },
+    {
+      "width": 1366,
+      "theme": "light",
+      "route": "auditoria.html",
+      "violations": []
+    },
+    {
+      "width": 1366,
+      "theme": "dark",
+      "route": "index.html",
+      "violations": []
+    },
+    {
+      "width": 1366,
+      "theme": "dark",
+      "route": "pedidos.html?mesa=4",
+      "violations": []
+    },
+    {
+      "width": 1366,
+      "theme": "dark",
+      "route": "pagamentos.html?mesa=4",
+      "violations": []
+    },
+    {
+      "width": 1366,
+      "theme": "dark",
+      "route": "caixa.html",
+      "violations": []
+    },
+    {
+      "width": 1366,
+      "theme": "dark",
+      "route": "estoque.html",
+      "violations": []
+    },
+    {
+      "width": 1366,
+      "theme": "dark",
+      "route": "relatorios.html",
+      "violations": []
+    },
+    {
+      "width": 1366,
+      "theme": "dark",
+      "route": "usuarios.html",
+      "violations": []
+    },
+    {
+      "width": 1366,
+      "theme": "dark",
+      "route": "auditoria.html",
+      "violations": []
+    }
+  ]
+}

@@ -22,3 +22,5 @@ As capturas usam as mesmas mesas e registros sintéticos. No painel antigo, o fl
 | [Painel 2.1](evidencias/mesas-antes.png) | [Painel 3.0 a 1366 px](evidencias/mesas-1366.png) |
 
 [Mesas a 390 px](evidencias/mesas-390.png) · [Tema escuro](evidencias/mesas-escuro.png) · [Pedidos](evidencias/pedidos.png) · [Pagamentos](evidencias/pagamentos.png)
+
+Os extratos com rolagem são regiões nomeadas e podem receber foco de teclado. A triagem automatizada cobriu 360 e 1366 px nos dois temas. [Resultado axe-core](evidencias/acessibilidade.json)

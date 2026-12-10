@@ -7,6 +7,7 @@
 | Linha de base da main | 20 testes aprovados |
 | Suíte do RC | 28 testes aprovados em Linux, com um aviso de depreciação do adaptador TestClient |
 | Fluxo Chromium/Playwright | Duas formas de pagamento, troco, encerramento, tema e 28 verificações de largura |
+| Acessibilidade automatizada | 32 verificações axe-core de 8 telas em 360 e 1366 px, nos dois temas. Zero violações nas regras exercitadas. [Evidência](evidencias/acessibilidade.json) |
 | Código e dependências | Sintaxe Python/JS verificada, pip check consistente e pip-audit sem avisos após atualização |
 | Backup e recuperação | Cópia online com transação aberta, rejeição de cópia inválida, restauração isolada e interrupção de subprocesso |
 | Atualização | Base populada pelo commit 7915a71 migrou do esquema 0 ao 4, com cópia anterior idêntica |
@@ -22,3 +23,6 @@
 4. Rode `node tests/browser/operacao.cjs` a partir da raiz. Opcionalmente defina `BARFLOW_SCREENSHOTS` para criar capturas e `BARFLOW_BASELINE_URL` para registrar a interface anterior.
 
 O mesmo fluxo foi exercitado em 360, 390, 768, 1024, 1366, 1440 e 1920 px para as quatro telas operacionais. O teste intercepta requisições do Chromium e recusa origens externas. A conectividade do sistema operacional em Windows e a parte visual precisam de aceite próprio.
+
+
+A triagem axe-core 4.14.1 encontrou regiões de extrato sem foco de teclado no layout de 360 px. Depois de nomear as regiões e habilitar o foco, as 32 verificações retornaram zero violações. Para reproduzir, instale `axe-core@4.14.1` junto ao Playwright e execute `node tests/browser/acessibilidade.cjs` com as mesmas variáveis. A validação manual com leitor de tela permanece pendente.
