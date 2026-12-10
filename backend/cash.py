@@ -128,6 +128,15 @@ def cash_close(
 def create_expense(
     body: ExpenseIn, user: User = Depends(auth), db: Session = Depends(get_db)
 ):
+    if body.request_id is not None:
+        existing = db.query(CashExpense).filter_by(idempotency_key=body.request_id).first()
+        if existing:
+            original = (existing.description, existing.category, existing.method, existing.amount_cents)
+            submitted = (body.description, body.category, body.method, body.amount_cents)
+            if original != submitted:
+                fail("Identificador reutilizado com dados diferentes.", 409)
+            return {"id": existing.id, "amount_cents": existing.amount_cents}
+
     shift = current_shift(db)
     if shift is None:
         fail("Abra o caixa para registrar uma saída.")
@@ -146,6 +155,7 @@ def create_expense(
         method=body.method,
         amount_cents=body.amount_cents,
         created_by=user.id,
+        idempotency_key=body.request_id,
     )
     db.add(item)
     db.commit()

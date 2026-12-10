@@ -5,12 +5,12 @@ from pydantic import BaseModel, Field, StringConstraints
 
 class LoginIn(BaseModel):
     username: str = Field(min_length=1, max_length=60)
-    password: str = Field(min_length=1)
+    password: str = Field(min_length=1, max_length=1024)
 
 
 class ChangePasswordIn(BaseModel):
-    current_password: str = Field(min_length=1, max_length=128)
-    new_password: str = Field(min_length=4, max_length=20)
+    current_password: str = Field(min_length=1, max_length=1024)
+    new_password: str = Field(min_length=12, max_length=128)
 
 
 class ItemIn(BaseModel):
@@ -62,7 +62,7 @@ class CancelIn(BaseModel):
 
 class UserIn(BaseModel):
     username: str = Field(min_length=3, max_length=60, pattern=r"^[a-zA-Z0-9._-]+$")
-    password: str = Field(min_length=4, max_length=20)
+    password: str = Field(min_length=12, max_length=128)
     role: Literal["ADMINISTRADOR", "CAIXA"]
 
 
@@ -71,6 +71,7 @@ class TableIn(BaseModel):
 
 
 class ExpenseIn(BaseModel):
+    request_id: str | None = Field(default=None, min_length=8, max_length=100)
     description: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=3, max_length=160)
     ]

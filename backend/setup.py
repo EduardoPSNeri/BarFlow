@@ -1,30 +1,50 @@
-"""Inicialização compartilhada pela aplicação e pelo instalador Windows."""
+"""Migrações transacionais para o SQLite do BarFlow."""
 
-from sqlalchemy import inspect, text
+from datetime import datetime, timezone
 
-from .database import Base, engine
+from sqlalchemy import inspect
+
+from .backup import backup_database
+from .database import Base, DB_PATH, engine
+from . import models  # Registra os modelos também quando iniciado por scripts.
+
+SCHEMA_VERSION = 1
 
 
 def initialize_schema() -> None:
     with engine.begin() as connection:
         connection.exec_driver_sql("BEGIN IMMEDIATE")
-        # Bancos instalados antes da troca obrigatória preservam seus usuários.
+        version = connection.exec_driver_sql("PRAGMA user_version").scalar_one()
+        if version > SCHEMA_VERSION:
+            raise RuntimeError("Banco de uma versão mais recente do BarFlow.")
+        if version == SCHEMA_VERSION:
+            return
+
         inspector = inspect(connection)
-        if inspector.has_table("users"):
-            columns = {column["name"] for column in inspector.get_columns("users")}
-            if "must_change_password" not in columns:
-                connection.execute(
-                    text(
-                        "ALTER TABLE users ADD COLUMN must_change_password "
-                        "BOOLEAN NOT NULL DEFAULT 0"
-                    )
-                )
+        if inspector.get_table_names():
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
+            backup_database(DB_PATH, DB_PATH.parent / "backups" / f"pre-v{version}-{stamp}.db")
+
+        additions = {
+            "users": {"must_change_password": "BOOLEAN NOT NULL DEFAULT 0"},
+            "cash_expenses": {"idempotency_key": "VARCHAR(100)"},
+        }
+        for table, fields in additions.items():
+            if inspector.has_table(table):
+                columns = {column["name"] for column in inspector.get_columns(table)}
+                for column, definition in fields.items():
+                    if column not in columns:
+                        connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
         Base.metadata.create_all(connection)
-        # create_all não adiciona índices às tabelas que já existem.
         for statement in (
             "CREATE INDEX IF NOT EXISTS ix_accounts_closed_at ON accounts (status, closed_at)",
             "CREATE INDEX IF NOT EXISTS ix_payments_created_at ON payments (created_at)",
             "CREATE INDEX IF NOT EXISTS ix_cash_expenses_created_at ON cash_expenses (created_at)",
             "CREATE INDEX IF NOT EXISTS ix_cash_shifts_opened_at ON cash_shifts (opened_at)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_open_cash_shift ON cash_shifts (status) WHERE status = 'OPEN'",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_request ON cash_expenses (idempotency_key)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_open_account_per_table ON accounts (table_id) WHERE status = 'OPEN'",
         ):
             connection.exec_driver_sql(statement)
+        connection.exec_driver_sql(f"PRAGMA user_version={SCHEMA_VERSION}")

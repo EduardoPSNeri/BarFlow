@@ -1,10 +1,27 @@
+"""Cria e verifica uma cópia consistente do SQLite, inclusive com o servidor aberto."""
+
+import argparse
+import sqlite3
+import sys
+from datetime import datetime, timezone
 from pathlib import Path
-import sys,sqlite3
-from datetime import datetime
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from backend.database import DB_PATH,DATA_DIR
-if not DB_PATH.exists():sys.exit('Banco ainda não foi criado.')
-folder=DATA_DIR/'backups';folder.mkdir(parents=True,exist_ok=True)
-target=folder/('barflow-'+datetime.now().strftime('%Y%m%d-%H%M%S')+'.db')
-with sqlite3.connect(DB_PATH) as source,sqlite3.connect(target) as dest:source.backup(dest)
-print('Backup concluído:',target)
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from backend.backup import backup_database
+from backend.database import DATA_DIR, DB_PATH
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--destino", type=Path, default=DATA_DIR / "backups")
+    args = parser.parse_args()
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
+    try:
+        target = backup_database(DB_PATH, args.destino / f"barflow-{stamp}.db")
+    except (OSError, ValueError, sqlite3.Error) as error:
+        parser.exit(1, f"Falha de backup: {error}\n")
+    print("Backup verificado:", target)
+
+
+if __name__ == "__main__":
+    main()

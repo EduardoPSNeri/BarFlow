@@ -10,10 +10,33 @@ async function api(path,method='GET',data){
   let response;
   try{response=await fetch('/api'+path,{method,headers,body:data===undefined?undefined:JSON.stringify(data),credentials:'same-origin'});}catch{throw Error('Não foi possível conectar ao servidor local.');}
   const json=await response.json().catch(()=>({}));
-  if(response.status===401){sessionStorage.removeItem('barflow-csrf');if(!['login','alterar-senha'].includes(document.body.dataset.page))location.replace('login.html');throw Error('Sessão expirada. Entre novamente.');}
-  if(!response.ok)throw Error(typeof json.detail==='string'?json.detail:'Erro na operação.');
+  if(response.status===401){sessionStorage.removeItem('barflow-csrf');if(!['login','alterar-senha'].includes(document.body.dataset.page))location.replace('login.html');throw Object.assign(Error('Sessão expirada. Entre novamente.'), {status: 401});}
+  if(!response.ok)throw Object.assign(Error(typeof json.detail==='string'?json.detail:'Erro na operação.'), {status: response.status});
   return json;
 }
+async function submitOnce(path, data, afterCommit = async () => {}) {
+  const key = 'barflow-pending:' + me.username + ':' + path;
+  const serialized = JSON.stringify(data);
+  const pending = JSON.parse(sessionStorage.getItem(key)) || {
+    body: serialized,
+    id: crypto.randomUUID(),
+  };
+  if (pending.body !== serialized) {
+    throw Error('Há um envio sem confirmação. Reenvie os valores originais nesta aba antes de iniciar outra operação.');
+  }
+  sessionStorage.setItem(key, JSON.stringify(pending));
+  let result;
+  try {
+    result = await api(path, 'POST', {...data, request_id: pending.id});
+  } catch (error) {
+    if ([400, 404, 422].includes(error.status)) sessionStorage.removeItem(key);
+    throw error;
+  }
+  await afterCommit(result);
+  sessionStorage.removeItem(key);
+  return result;
+}
+
 function notify(message,type='info'){
   let f=$('feedback');if(!f){alert(message);return;}f.className='notice '+type;f.textContent=message;f.hidden=false;f.setAttribute('role','status');
 }
@@ -122,7 +145,10 @@ async function orders(){let account=await context();if(!account)return;
     orderSubmit.disabled = true;
     try{
     const qty=Number($('quantity').value);if(!Number.isInteger(qty)||qty<=0||qty>999)throw Error('Informe quantidade inteira de 1 a 999.');
-    await api(accountAction(tableNo, 'items', account.id),'POST',{product_id:Number(select.value),qty,request_id:crypto.randomUUID()});account=await api('/tables/'+tableNo+'/account');cart(account);notify('✓ Item registrado na comanda.','good');
+    await submitOnce(accountAction(tableNo, 'items', account.id), {product_id:Number(select.value),qty}, async () => {
+      account = await api('/tables/'+tableNo+'/account');
+      cart(account);
+    });notify('✓ Item registrado na comanda.','good');
   }catch(error){notify('⚠ '+error.message,'warn');}finally{orderSubmit.disabled = false;}};
   $('to-payments').href=qs('pagamentos',tableNo);
 }
@@ -133,7 +159,15 @@ function payRender(account){
   $('pay-form').hidden=account.due_cents===0;$('closebutton').disabled=account.due_cents>0||account.items.length===0;
   $('payment-status').textContent=!account.items.length?'ⓘ Registre produtos antes de pagar.':account.due_cents===0?'✓ Conta quitada. Pode encerrar.':'ⓘ Saldo pendente: '+money(account.due_cents);
 }
-function cents(value){let v=String(value).trim().replace(',','.');if(!/^\d+(\.\d{1,2})?$/.test(v))throw Error('Use um valor positivo com até duas casas decimais.');let n=Math.round(Number(v)*100);if(!Number.isSafeInteger(n)||n<=0)throw Error('Valor inválido.');return n;}
+function cents(value, allowZero = false) {
+  const decimal = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(String(value).trim());
+  if (!decimal) throw Error('Informe um valor com até duas casas decimais.');
+  const result = Number(decimal[1] + (decimal[2] || '').padEnd(2, '0'));
+  if (!Number.isSafeInteger(result) || result > 100000000 || (!allowZero && result === 0)) {
+    throw Error('Valor fora do limite permitido.');
+  }
+  return result;
+}
 async function payments(){
   const selector=$('payment-table-select');const listed=(await api('/tables')).filter(t=>t.active&&t.account);
   selector.replaceChildren();let first=element('option','Selecione uma mesa');first.value='';selector.append(first);
@@ -149,10 +183,13 @@ async function payments(){
     if (paymentSubmit.disabled) return;
     paymentSubmit.disabled = true;
     try{
-    const r=await api(accountAction(tableNo, 'payments', account.id),'POST',{method:$('pay-method').value,received_cents:cents($('pay-value').value),request_id:crypto.randomUUID()});
-    account=await api('/tables/'+tableNo+'/account');payRender(account);$('pay-value').value='';notify('Pagamento registrado: '+money(r.applied_cents)+(r.change_cents?' · Troco '+money(r.change_cents):''),'good');
+    const r=await submitOnce(accountAction(tableNo, 'payments', account.id), {method:$('pay-method').value,received_cents:cents($('pay-value').value)}, async () => {
+      account = await api('/tables/'+tableNo+'/account');
+      payRender(account);
+    });
+    $('pay-value').value='';notify('Pagamento registrado: '+money(r.applied_cents)+(r.change_cents?' · Troco '+money(r.change_cents):''),'good');
   }catch(err){notify(err.message,'warn');}finally{paymentSubmit.disabled = false;}};
-  $('closebutton').onclick=async()=>{try{await api(accountAction(tableNo, 'close', account.id),'POST');sessionStorage.removeItem('barflow-current-table');location.href='index.html';}catch(err){notify(err.message,'warn');}};
+  $('closebutton').onclick=async()=>{if(!confirm('Encerrar a comanda quitada e baixar o estoque?'))return;try{await api(accountAction(tableNo, 'close', account.id),'POST');sessionStorage.removeItem('barflow-current-table');location.href='index.html';}catch(err){notify(err.message,'warn');}};
 }
 function tableRow(table,cells){let tr=element('tr');for(const c of cells)tr.append(element('td',String(c)));table.append(tr);}
 async function stock(){const products=await api('/products');let list=$('product-list');list.replaceChildren();for(const p of products){let tr=element('tr');for(const txt of [p.name,money(p.price_cents),p.stock_qty,p.track_stock?'Sim':'Não',p.active?'Ativo':'Inativo'])tr.append(element('td',String(txt)));list.append(tr);}
@@ -179,13 +216,18 @@ async function cash(){
     for(const r of data.rows)tableRow($('cash-ledger'),[new Date(r.created_at+'Z').toLocaleString('pt-BR'),r.kind==='entrada'?'ENTRADA':'SAÍDA',r.description,r.method,(r.kind==='saida'?'- ':'+ ')+money(r.amount_cents)]);
   }else{$('cash-ledger').replaceChildren();}
   $('cash-open-form').onsubmit=async e=>{e.preventDefault();try{await api('/cash/open','POST',{starting_cash_cents:Math.max(0,centsOrZero($('cash-start').value))});location.reload();}catch(err){notify(err.message,'warn');}};
-  $('expense-form').onsubmit=async e=>{e.preventDefault();try{
-    await api('/cash/expenses','POST',{description:$('expense-description').value,category:$('expense-category').value,method:$('expense-method').value,amount_cents:cents($('expense-amount').value)});
+  const expenseSubmit = $('expense-form').querySelector('button');
+  $('expense-form').onsubmit=async e=>{
+    e.preventDefault();
+    if (expenseSubmit.disabled) return;
+    expenseSubmit.disabled = true;
+    try {
+    await submitOnce('/cash/expenses',{description:$('expense-description').value,category:$('expense-category').value,method:$('expense-method').value,amount_cents:cents($('expense-amount').value)});
     location.reload();
-  }catch(err){notify(err.message,'warn');}};
+  }catch(err){notify(err.message,'warn');expenseSubmit.disabled = false;}};
   $('cash-close-form').onsubmit=async e=>{e.preventDefault();try{const r=await api('/cash/close','POST',{counted_cash_cents:centsOrZero($('cash-end').value)});alert('Caixa fechado. Previsto: '+money(r.expected_cents)+' · Diferença: '+money(r.difference_cents));location.reload();}catch(err){notify(err.message,'warn');}};
 }
-function centsOrZero(s){return String(s).trim()==='0'?0:cents(s);}
+function centsOrZero(s){return cents(s, true);}
 async function reports(){
   const businessDateTime = (timestamp) => timestamp
     ? new Date(timestamp + 'Z').toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })
@@ -236,7 +278,7 @@ async function login(){const form=$('login-form');form.onsubmit=async e=>{e.prev
 async function passwordChange(){
   const form=$('password-change-form');
   const profile=await api('/auth/me');
-  $('password-change-hint').textContent=profile.must_change_password?'Troca obrigatória: defina uma senha de entre 4 e 20 caracteres.':'Para atualizar sua senha, informe a atual e escolha uma nova senha de entre 4 e 20 caracteres.';
+  $('password-change-hint').textContent=profile.must_change_password?'Troca obrigatória: defina uma senha de entre 12 e 128 caracteres.':'Para atualizar sua senha, informe a atual e escolha uma nova senha de entre 12 e 128 caracteres.';
   form.onsubmit=async e=>{e.preventDefault();try{
     const next=$('new-password').value;
     if(next!==$('confirm-password').value)throw Error('As senhas novas não coincidem.');

@@ -30,6 +30,7 @@ def login(
     if (
         not user
         or not user.active
+        or (user.role == "ADMINISTRADOR" and body.password == "admin")
         or not verify_password(user.password_hash, body.password)
     ):
         FAILURES[key].append(now_s)

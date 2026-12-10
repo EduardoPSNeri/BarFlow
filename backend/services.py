@@ -41,6 +41,17 @@ def require_account(db: Session, number: int, account_id: int | None = None) -> 
     return a
 
 
+def check_replay_account(db: Session, original_id: int, number: int, expected_id: int | None):
+    if expected_id is None:
+        matches = require_account(db, number).id == original_id
+    else:
+        original = db.get(Account, original_id)
+        table = db.get(Table, original.table_id)
+        matches = original_id == expected_id and table.number == number
+    if not matches:
+        fail("Identificador reutilizado em outra comanda.", 409)
+
+
 def account_total_cents(account: Account) -> int:
     return sum(item.unit_price_cents * item.qty for item in account.items)
 
@@ -109,8 +120,7 @@ def add_item(
 ) -> OrderItem:
     existing = db.query(OrderItem).filter_by(idempotency_key=data.request_id).first()
     if existing:
-        if existing.account_id != require_account(db, number, account_id).id:
-            fail("Identificador reutilizado em outra comanda.", 409)
+        check_replay_account(db, existing.account_id, number, account_id)
         if (existing.product_id, existing.qty) != (data.product_id, data.qty):
             fail("Identificador reutilizado com dados diferentes.", 409)
         return existing
@@ -145,8 +155,7 @@ def pay(
 ) -> Payment:
     existing = db.query(Payment).filter_by(idempotency_key=data.request_id).first()
     if existing:
-        if existing.account_id != require_account(db, number, account_id).id:
-            fail("Identificador reutilizado em outra comanda.", 409)
+        check_replay_account(db, existing.account_id, number, account_id)
         if (existing.method, existing.received_cents) != (
             data.method,
             data.received_cents,

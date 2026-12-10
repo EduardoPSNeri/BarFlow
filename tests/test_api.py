@@ -230,9 +230,31 @@ def test_finance_dates_and_csv_match_local_business_day(setup):
     with operator:
         assert operator.get("/api/reports/finance/csv", params=dates).status_code == 401
         assert req("POST", "/api/users", {
-            "username": "operador", "password": "senha-teste", "role": "CAIXA",
+            "username": "operador", "password": "senha-teste-123", "role": "CAIXA",
         }).status_code == 200
         assert operator.post("/api/auth/login", json={
-            "username": "operador", "password": "senha-teste",
+            "username": "operador", "password": "senha-teste-123",
         }).status_code == 200
         assert operator.get("/api/reports/finance/csv", params=dates).status_code == 403
+
+
+def test_expense_retry_is_atomic_and_survives_shift_close(setup):
+    from concurrent.futures import ThreadPoolExecutor
+
+    req, client = setup
+    assert req("POST", "/api/cash/open", {"starting_cash_cents": 1000}).status_code == 200
+    payload = {
+        "description": "Compra de gelo",
+        "category": "Insumos",
+        "method": "dinheiro",
+        "amount_cents": 600,
+        "request_id": "expense-retry-001",
+    }
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: req("POST", "/api/cash/expenses", payload), range(2)))
+    assert [result.status_code for result in results] == [201, 201]
+    assert results[0].json() == results[1].json()
+    assert client.get("/api/cash/current").json()["expected_cash_cents"] == 400
+    assert req("POST", "/api/cash/close", {"counted_cash_cents": 400}).status_code == 200
+    assert req("POST", "/api/cash/expenses", payload).json() == results[0].json()
+    assert req("POST", "/api/cash/expenses", {**payload, "amount_cents": 100}).status_code == 409

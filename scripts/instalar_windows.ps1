@@ -109,7 +109,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Bibliotecas nao foram importadas corretamente.' }
     Write-Host 'Dependencias essenciais OK' -ForegroundColor Green
 
-    Write-Host 'Configurando acesso inicial do administrador (admin/admin, troca obrigatoria):'
+    Write-Host 'Configurando acesso inicial do administrador (senha provisoria exclusiva):'
     & $venvPython (Join-Path $root 'scripts\criar_admin.py')
     if ($LASTEXITCODE -ne 0) { throw 'Configuracao do administrador falhou.' }
 
