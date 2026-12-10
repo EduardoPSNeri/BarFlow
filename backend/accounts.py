@@ -5,16 +5,19 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import Session, selectinload
 
 from .database import get_db
-from .models import Account, Table, User, now
+from .models import Account, OrderItem, Payment, Table, User, now
 from .schemas import CancelIn, ItemIn, PayIn, TableIn
-from .security import admin, auth
+from .permissions import Permission
+from .security import require
 from .services import (
+    account_total_cents,
     active_account,
     add_item,
     close_account,
     fail,
     open_account,
     pay,
+    paid_cents,
     require_account,
     serialize_account,
 )
@@ -24,13 +27,13 @@ ExpectedAccount = Annotated[int | None, Query(gt=0)]
 
 
 @router.get("/tables")
-def tables(user: User = Depends(auth), db: Session = Depends(get_db)):
+def tables(user: User = Depends(require(Permission.TABLES)), db: Session = Depends(get_db)):
     query = (
         select(Table, Account)
         .outerjoin(
             Account, and_(Account.table_id == Table.id, Account.status == "OPEN")
         )
-        .options(selectinload(Account.items), selectinload(Account.payments))
+        .options(selectinload(Account.items), selectinload(Account.payments).selectinload(Payment.refunds))
         .order_by(Table.number)
     )
     return [
@@ -44,12 +47,12 @@ def tables(user: User = Depends(auth), db: Session = Depends(get_db)):
 
 
 @router.post("/tables/{number}/open")
-def open_table(number: int, user: User = Depends(auth), db: Session = Depends(get_db)):
+def open_table(number: int, user: User = Depends(require(Permission.SERVICE)), db: Session = Depends(get_db)):
     return serialize_account(open_account(db, number, user.id), number)
 
 
 @router.get("/tables/{number}/account")
-def account(number: int, user: User = Depends(auth), db: Session = Depends(get_db)):
+def account(number: int, user: User = Depends(require(Permission.TABLES)), db: Session = Depends(get_db)):
     return serialize_account(require_account(db, number), number)
 
 
@@ -57,7 +60,7 @@ def account(number: int, user: User = Depends(auth), db: Session = Depends(get_d
 def item(
     number: int,
     body: ItemIn,
-    user: User = Depends(auth),
+    user: User = Depends(require(Permission.SERVICE)),
     db: Session = Depends(get_db),
     account_id: ExpectedAccount = None,
 ):
@@ -69,7 +72,7 @@ def item(
 def payment(
     number: int,
     body: PayIn,
-    user: User = Depends(auth),
+    user: User = Depends(require(Permission.PAYMENT)),
     db: Session = Depends(get_db),
     account_id: ExpectedAccount = None,
 ):
@@ -84,7 +87,7 @@ def payment(
 @router.post("/tables/{number}/close")
 def close(
     number: int,
-    user: User = Depends(auth),
+    user: User = Depends(require(Permission.PAYMENT)),
     db: Session = Depends(get_db),
     account_id: ExpectedAccount = None,
 ):
@@ -92,17 +95,42 @@ def close(
     return {"id": a.id, "status": a.status, "table_number": number}
 
 
+@router.post("/tables/{number}/items/{item_id}/void")
+def void_item(
+    number: int,
+    item_id: int,
+    body: CancelIn,
+    user: User = Depends(require(Permission.SERVICE_ADMIN)),
+    db: Session = Depends(get_db),
+    account_id: ExpectedAccount = None,
+):
+    account = require_account(db, number, account_id)
+    item = db.get(OrderItem, item_id)
+    if not item or item.account_id != account.id:
+        fail("Item não encontrado nesta comanda.", 404)
+    if item.voided_at is not None:
+        return {"id": item.id, "voided": True}
+    remaining = account_total_cents(account) - item.unit_price_cents * item.qty
+    if remaining < paid_cents(account):
+        fail("Estorne o valor excedente antes de cancelar o item.")
+    item.voided_at = now()
+    item.voided_by = user.id
+    item.void_reason = body.reason
+    db.commit()
+    return {"id": item.id, "voided": True}
+
+
 @router.post("/tables/{number}/cancel")
 def cancel(
     number: int,
     body: CancelIn,
-    user: User = Depends(admin),
+    user: User = Depends(require(Permission.SERVICE_ADMIN)),
     db: Session = Depends(get_db),
     account_id: ExpectedAccount = None,
 ):
     a = require_account(db, number, account_id)
-    if a.items or a.payments:
-        fail("Somente comandas vazias e sem pagamentos podem ser canceladas.")
+    if any(i.voided_at is None for i in a.items) or paid_cents(a):
+        fail("Cancele os itens ativos e estorne os pagamentos antes de cancelar a comanda.")
     a.status = "CANCELLED"
     a.cancel_reason = body.reason
     a.closed_at = now()
@@ -113,7 +141,7 @@ def cancel(
 
 @router.post("/tables", status_code=201)
 def create_table(
-    body: TableIn, user: User = Depends(admin), db: Session = Depends(get_db)
+    body: TableIn, user: User = Depends(require(Permission.SERVICE_ADMIN)), db: Session = Depends(get_db)
 ):
     t = db.query(Table).filter_by(number=body.number).first()
     if t:
@@ -129,7 +157,7 @@ def create_table(
 
 @router.delete("/tables/{number}")
 def deactivate_table(
-    number: int, user: User = Depends(admin), db: Session = Depends(get_db)
+    number: int, user: User = Depends(require(Permission.SERVICE_ADMIN)), db: Session = Depends(get_db)
 ):
     t = db.query(Table).filter_by(number=number, active=True).first()
     if not t:

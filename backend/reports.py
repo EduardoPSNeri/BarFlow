@@ -4,7 +4,7 @@ from io import StringIO
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Response
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from .cash import PAYMENT_METHODS, ledger_rows, money_totals
@@ -19,7 +19,8 @@ from .models import (
     User,
     now,
 )
-from .security import admin
+from .permissions import Permission
+from .security import require
 from .services import fail
 
 router = APIRouter(prefix="/api", tags=["reports"])
@@ -62,7 +63,7 @@ def sales_totals(db: Session, *conditions) -> tuple[int, int]:
             func.count(func.distinct(Account.id)),
             func.coalesce(func.sum(OrderItem.unit_price_cents * OrderItem.qty), 0),
         )
-        .outerjoin(OrderItem, OrderItem.account_id == Account.id)
+        .outerjoin(OrderItem, and_(OrderItem.account_id == Account.id, OrderItem.voided_at.is_(None)))
         .where(Account.status == "CLOSED", *conditions)
     ).one()
     return count, total
@@ -73,7 +74,7 @@ def open_account_count(db: Session) -> int:
 
 
 @router.get("/reports/summary")
-def report(user: User = Depends(admin), db: Session = Depends(get_db)):
+def report(user: User = Depends(require(Permission.REPORTS)), db: Session = Depends(get_db)):
     total_count, gross_sales = sales_totals(db)
     today = now().astimezone(TZ).date()
     today_count, today_sales = sales_totals(
@@ -101,7 +102,7 @@ def report(user: User = Depends(admin), db: Session = Depends(get_db)):
             func.coalesce(func.sum(OrderItem.unit_price_cents * OrderItem.qty), 0),
         )
         .join(Table, Table.id == recent.c.table_id)
-        .outerjoin(OrderItem, OrderItem.account_id == recent.c.id)
+        .outerjoin(OrderItem, and_(OrderItem.account_id == recent.c.id, OrderItem.voided_at.is_(None)))
         .group_by(recent.c.id, recent.c.closed_at, Table.number)
         .order_by(recent.c.id.desc())
     )
@@ -140,7 +141,7 @@ def period_movements(db: Session, bounds: tuple[datetime, datetime]):
 def finance_report(
     start: str | None = None,
     end: str | None = None,
-    user: User = Depends(admin),
+    user: User = Depends(require(Permission.REPORTS)),
     db: Session = Depends(get_db),
 ):
     first, last = report_dates(start, end)
@@ -152,7 +153,18 @@ def finance_report(
             *within_period(CashShift.opened_at, bounds)
         )
     )
+    leaders = db.execute(
+        select(OrderItem.product_name, func.sum(OrderItem.qty).label("quantity"))
+        .join(Account, Account.id == OrderItem.account_id)
+        .where(Account.status == "CLOSED", OrderItem.voided_at.is_(None),
+               *within_period(Account.closed_at, bounds))
+        .group_by(OrderItem.product_name)
+        .order_by(func.sum(OrderItem.qty).desc(), OrderItem.product_name)
+        .limit(8)
+    ).all()
     return {
+        "top_products": [{"name": name, "qty": qty} for name, qty in leaders],
+        "average_ticket_cents": (sales + account_count // 2) // account_count if account_count else 0,
         "start": str(first),
         "end": str(last),
         "closed_accounts": account_count,
@@ -176,7 +188,7 @@ def spreadsheet_text(value: str) -> str:
 def export_finance(
     start: str | None = None,
     end: str | None = None,
-    user: User = Depends(admin),
+    user: User = Depends(require(Permission.REPORTS)),
     db: Session = Depends(get_db),
 ):
     first, last = report_dates(start, end)
@@ -207,7 +219,7 @@ def export_finance(
                 "Saída" if outgoing else "Entrada",
                 spreadsheet_text(row["description"]),
                 spreadsheet_text(row["category"]),
-                {"dinheiro": "Dinheiro", "pix": "Pix", "cartao": "Cartão"}[
+                {"dinheiro": "Dinheiro", "pix": "Pix", "cartao": "Cartão", "credito": "Crédito", "debito": "Débito"}[
                     row["method"]
                 ],
                 f"{'-' if outgoing else ''}{reais},{cents:02d}",

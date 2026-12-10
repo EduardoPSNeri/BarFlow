@@ -100,16 +100,23 @@ try {
         if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $venvPython)) { throw 'Falha ao criar ambiente virtual Python.' }
     }
 
-    Write-Host 'Instalando dependencias do BarFlow (requer internet)...'
-    & $venvPython -m pip install --disable-pip-version-check -r (Join-Path $root 'requirements.txt')
-    if ($LASTEXITCODE -ne 0) { throw 'Falha ao instalar dependencias. Verifique internet, proxy ou antivirus.' }
+    $wheelhouse = Join-Path $root 'wheelhouse'
+    $requirements = Join-Path $root 'requirements.txt'
+    if (Test-Path -LiteralPath $wheelhouse -PathType Container) {
+        Write-Host 'Instalando dependencias locais a partir de wheelhouse...'
+        & $venvPython -m pip install --disable-pip-version-check --no-index --find-links $wheelhouse -r $requirements
+    } else {
+        Write-Host 'Instalando dependencias do BarFlow (requer internet)...'
+        & $venvPython -m pip install --disable-pip-version-check -r $requirements
+    }
+    if ($LASTEXITCODE -ne 0) { throw 'Falha ao instalar dependencias. Verifique os pacotes locais ou a conexao.' }
 
     Write-Host 'Conferindo bibliotecas...'
     & $venvPython -c 'import fastapi,uvicorn,sqlalchemy,argon2,pydantic'
     if ($LASTEXITCODE -ne 0) { throw 'Bibliotecas nao foram importadas corretamente.' }
     Write-Host 'Dependencias essenciais OK' -ForegroundColor Green
 
-    Write-Host 'Configurando acesso inicial do administrador (admin/admin, troca obrigatoria):'
+    Write-Host 'Configurando acesso inicial do administrador (senha provisoria exclusiva):'
     & $venvPython (Join-Path $root 'scripts\criar_admin.py')
     if ($LASTEXITCODE -ne 0) { throw 'Configuracao do administrador falhou.' }
 

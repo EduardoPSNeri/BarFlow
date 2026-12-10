@@ -61,8 +61,11 @@ def test_auth_permissions_and_stock_policy(setup):
     pid=r.json()['id']
     assert req('POST','/api/cash/open',{'starting_cash_cents':0}).status_code==200
     assert req('POST','/api/tables/2/open').status_code==200
+    assert req('POST','/api/tables/2/items',{'product_id':pid,'qty':1,'request_id':'water-item-001'}).status_code==400
+    assert req('PUT','/api/settings',{'allow_negative_stock':True}).status_code==200
     assert req('POST','/api/tables/2/items',{'product_id':pid,'qty':1,'request_id':'water-item-001'}).status_code==200
     assert req('POST','/api/tables/2/payments',{'method':'pix','received_cents':500,'request_id':'water-pay-001'}).status_code==200
+    assert req('PUT','/api/settings',{'allow_negative_stock':False}).status_code==200
     assert req('POST','/api/tables/2/close').status_code==400
     assert req('PUT','/api/settings',{'allow_negative_stock':True}).status_code==200
     assert req('POST','/api/tables/2/close').status_code==200
@@ -230,9 +233,151 @@ def test_finance_dates_and_csv_match_local_business_day(setup):
     with operator:
         assert operator.get("/api/reports/finance/csv", params=dates).status_code == 401
         assert req("POST", "/api/users", {
-            "username": "operador", "password": "senha-teste", "role": "CAIXA",
+            "username": "operador", "password": "senha-teste-123", "role": "CAIXA",
         }).status_code == 200
         assert operator.post("/api/auth/login", json={
-            "username": "operador", "password": "senha-teste",
+            "username": "operador", "password": "senha-teste-123",
         }).status_code == 200
         assert operator.get("/api/reports/finance/csv", params=dates).status_code == 403
+
+
+def test_expense_retry_is_atomic_and_survives_shift_close(setup):
+    from concurrent.futures import ThreadPoolExecutor
+
+    req, client = setup
+    assert req("POST", "/api/cash/open", {"starting_cash_cents": 1000}).status_code == 200
+    payload = {
+        "description": "Compra de gelo",
+        "category": "Insumos",
+        "method": "dinheiro",
+        "amount_cents": 600,
+        "request_id": "expense-retry-001",
+    }
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: req("POST", "/api/cash/expenses", payload), range(2)))
+    assert [result.status_code for result in results] == [201, 201]
+    assert results[0].json() == results[1].json()
+    assert client.get("/api/cash/current").json()["expected_cash_cents"] == 400
+    assert req("POST", "/api/cash/close", {"counted_cash_cents": 400}).status_code == 200
+    assert req("POST", "/api/cash/expenses", payload).json() == results[0].json()
+    assert req("POST", "/api/cash/expenses", {**payload, "amount_cents": 100}).status_code == 409
+
+
+def test_audited_cash_adjustments_refunds_and_item_void(setup):
+    req, client = setup
+    assert req("POST", "/api/cash/open", {"starting_cash_cents": 500}).status_code == 200
+    for kind, amount in [("supply", 500), ("withdrawal", 200)]:
+        body = {"kind": kind, "amount_cents": amount, "reason": "Conferência local", "request_id": "cash-" + kind}
+        event = req("POST", "/api/cash/adjustments", body)
+        assert event.status_code == 201
+        assert req("POST", "/api/cash/adjustments", body).json() == event.json()
+    product_id = req("POST", "/api/products", {
+        "name": "Suco", "price_cents": 600, "stock_qty": 3,
+    }).json()["id"]
+    assert req("POST", "/api/tables/5/open").status_code == 200
+    item = req("POST", "/api/tables/5/items", {
+        "product_id": product_id, "qty": 1, "request_id": "order-refund",
+    }).json()
+    payment = req("POST", "/api/tables/5/payments", {
+        "method": "dinheiro", "received_cents": 1000, "request_id": "payment-refund",
+    }).json()
+    assert payment["change_cents"] == 400
+    refund_url = f"/api/payments/{payment['id']}/refunds"
+    void_url = f"/api/tables/5/items/{item['id']}/void"
+    reason = {"reason": "Pedido devolvido"}
+    assert req("POST", void_url, reason).status_code == 400
+    refund = {**reason, "amount_cents": 600, "request_id": "refund-original"}
+    assert req("POST", refund_url, {**refund, "amount_cents": 601}).status_code == 400
+    reversal = req("POST", refund_url, refund)
+    assert reversal.status_code == 201
+    assert req("POST", refund_url, refund).json() == reversal.json()
+    assert req("POST", refund_url, {**refund, "request_id": "refund-again"}).status_code == 400
+    assert req("POST", void_url, reason).status_code == 200
+    assert client.get("/api/tables/5/account").json()["voided_items"][0]["reason"] == reason["reason"]
+    assert req("POST", "/api/tables/5/cancel", reason).status_code == 200
+    assert client.get("/api/products").json()[0]["stock_qty"] == 3
+    ledger = client.get("/api/cash/ledger").json()
+    assert ledger["expected_cash_cents"] == 800
+    assert ledger["total_receipts_cents"] == ledger["total_refunds_cents"] == 600
+    assert ledger["total_expenses_cents"] == ledger["net_operations_cents"] == 0
+    assert req("POST", "/api/cash/close", {"counted_cash_cents": 799}).status_code == 400
+    result = req("POST", "/api/cash/close", {"counted_cash_cents": 799, "difference_reason": "Diferença de contagem"})
+    assert result.json()["difference_cents"] == -1
+    assert client.get("/api/cash/shifts").json()[0]["difference_reason"] == "Diferença de contagem"
+
+
+def test_stock_reservation_blocks_removal_and_stock_retries_are_idempotent(setup):
+    req, client = setup
+    product_id = req("POST", "/api/products", {"name": "Chá", "price_cents": 500, "stock_qty": 3}).json()["id"]
+    stock_url = f"/api/products/{product_id}/stock"
+    assert req("POST", "/api/tables/5/open").status_code == 200
+    assert req("POST", "/api/tables/5/items", {
+        "product_id": product_id, "qty": 2, "request_id": "reserve-order-1"
+    }).status_code == 200
+    movement = {"delta": -2, "reason": "Avaria", "request_id": "reserve-stock-1"}
+    assert req("POST", stock_url, movement).status_code == 400
+    allowed = {**movement, "delta": -1}
+    assert req("POST", stock_url, allowed).json()["stock_qty"] == 2
+    assert req("POST", stock_url, allowed).json()["stock_qty"] == 2
+    assert req("POST", stock_url, movement).status_code == 409
+    assert client.get("/api/products").json()[0]["stock_qty"] == 2
+
+
+def test_waiter_permission_and_history_snapshot(setup):
+    req, client = setup
+    product_id = req("POST", "/api/products", {"name": "Torta", "price_cents": 1400, "stock_qty": 6}).json()["id"]
+    password = "senha-teste-garcom"
+    assert req("POST", "/api/users", {"username": "garcom", "password": password, "role": "GARCOM"}).status_code == 200
+    assert req("POST", "/api/cash/open", {"starting_cash_cents": 0}).status_code == 200
+    with TestClient(client.app) as waiter:
+        token = waiter.post("/api/auth/login", json={"username": "garcom", "password": password}).json()["csrf_token"]
+        headers = {"X-CSRF-Token": token}
+        assert waiter.get("/api/cash/status").json() == {"open": True}
+        assert waiter.get("/api/cash/current").status_code == 403
+        assert waiter.get("/api/audit").status_code == 403
+        assert waiter.post("/api/tables/2/open", headers=headers).status_code == 200
+        assert waiter.post("/api/tables/2/items", headers=headers, json={
+            "product_id": product_id, "qty": 1, "request_id": "waiter-item-1",
+        }).status_code == 200
+        assert waiter.post("/api/tables/2/payments", headers=headers, json={
+            "method": "credito", "received_cents": 1400, "request_id": "waiter-pay-1",
+        }).status_code == 403
+    assert req("PUT", f"/api/products/{product_id}", {
+        "name": "Torta", "price_cents": 2600, "stock_qty": 6,
+    }).status_code == 200
+    assert client.get("/api/tables/2/account").json()["total_cents"] == 1400
+    assert req("POST", "/api/tables/2/payments", {
+        "method": "credito", "received_cents": 1400, "request_id": "cash-credit-1",
+    }).status_code == 200
+    assert client.get("/api/cash/current").json()["receipts_cents"]["credito"] == 1400
+    assert client.get("/api/audit").json()[0]["action"] == "product.price"
+
+
+def test_closed_cash_replay_payment_and_single_stock_debit(setup):
+    from concurrent.futures import ThreadPoolExecutor
+
+    req, client = setup
+    product_id = req("POST", "/api/products", {"name": "Pizza", "price_cents": 2500, "stock_qty": 3}).json()["id"]
+    account_id = req("POST", "/api/tables/3/open").json()["id"]
+    assert req("POST", "/api/tables/3/items", {
+        "product_id": product_id, "qty": 1, "request_id": "single-sale-item",
+    }).status_code == 200
+    payment_url = f"/api/tables/3/payments?account_id={account_id}"
+    payload = {"method": "debito", "received_cents": 2500, "request_id": "original-sale-pay"}
+    assert req("POST", payment_url, payload).status_code == 400
+    assert client.get("/api/tables/3/account").json()["payments"] == []
+    assert req("POST", "/api/cash/open", {"starting_cash_cents": 0}).status_code == 200
+    assert req("POST", payment_url, {**payload, "received_cents": 2501}).status_code == 400
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, replay = pool.map(lambda _: req("POST", payment_url, payload), range(2))
+    assert first.status_code == replay.status_code == 200
+    assert first.json() == replay.json()
+
+    close_url = f"/api/tables/3/close?account_id={account_id}"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        closures = list(pool.map(lambda _: req("POST", close_url), range(2)))
+    assert sorted(response.status_code for response in closures) == [200, 404]
+    assert req("POST", payment_url, payload).json() == first.json()
+    assert client.get("/api/products").json()[0]["stock_qty"] == 2
+    movements = client.get("/api/stock/movements").json()
+    assert [row["delta"] for row in movements if row["account_id"] == account_id] == [-1]

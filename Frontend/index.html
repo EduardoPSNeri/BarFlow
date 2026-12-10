@@ -3,39 +3,45 @@
 <head>
  <meta charset="UTF-8">
  <meta name="viewport" content="width=device-width,initial-scale=1">
- <meta name="description" content="BarFlow: protótipo acadêmico de mesas, pedidos e pagamentos para pequenos bares.">
+ <meta name="description" content="BarFlow: gestão local de mesas, comandas e caixa.">
  <title>BarFlow — Painel de mesas</title>
- <link rel="stylesheet" href="css/global.css">
- 
- <script src="js/app.js" defer></script>
+ <link rel="stylesheet" href="css/global.css"><link rel="stylesheet" href="css/barflow.css"><link rel="icon" href="css/barflow.png">
+
+ <script src="js/workspace.js" defer></script><script src="js/app.js" defer></script>
 </head>
 <body data-page="mesas">
  <div class="shell">
  <aside class="side">
-  <div class="brand"><div class="brandmark" aria-hidden="true">B</div><div><strong>BarFlow</strong><small>GESTÃO SIMPLIFICADA</small></div></div>
+  <div class="brand"><div class="brandmark" aria-hidden="true"></div><div><strong>BarFlow</strong><small>Gestão em movimento</small></div></div>
   <div><div class="group-title">Operação</div><nav class="nav" aria-label="Navegação principal"><a id="nav-mesas" href="index.html" class="active" aria-current="page"><span class="ico" aria-hidden="true">▦</span><span class="label">Painel de mesas</span></a>
 <a id="nav-pedidos" href="pedidos.html" ><span class="ico" aria-hidden="true">▤</span><span class="label">Registrar pedidos</span></a>
 <a id="nav-pagamentos" href="pagamentos.html" ><span class="ico" aria-hidden="true">▣</span><span class="label">Pagamentos</span></a></nav></div>
-  <div class="side-bottom"><strong>◉ Operação local</strong>Servidor FastAPI e banco SQLite.</div>
+
  </aside>
  <div class="content">
   <header class="topbar"><div class="crumb">BarFlow <span class="crumb-separator">/</span> Painel de mesas</div>
     <div class="userbox"><span class="pill demo">◆ BARFLOW LOCAL</span><div class="avatar" aria-hidden="true">OD</div><div class="user-identity"><strong>Operador</strong><small>Perfil: Caixa</small></div><button id="logout-demo" class="btn secondary" type="button">Sair</button></div>
   </header>
   <main class="main"><section aria-labelledby="page-title">
- <div class="head"><div><div class="eyebrow">Visão geral · Atendimento</div><h1 id="page-title">Painel de mesas</h1><p class="sub">Abra uma comanda ou consulte o atendimento de qualquer mesa.</p></div><span class="pill">● Operação local</span></div>
+ <div class="head"><div><div class="eyebrow">Operação</div><h1 id="page-title">Painel de mesas</h1><p class="sub">Abra uma comanda ou consulte o atendimento de qualquer mesa.</p></div><a class="btn secondary" href="caixa.html" data-permission="cash.write">Conferir caixa</a></div>
  <div class="metricrow">
   <div class="metric panel"><div><span>MESAS CADASTRADAS</span><strong id="all-count">0</strong></div><div class="metricicon" aria-hidden="true">▦</div></div>
   <div class="metric panel"><div><span>MESAS LIVRES</span><strong id="free-count">0</strong></div><div class="metricicon" aria-hidden="true">✓</div></div>
   <div class="metric panel"><div><span>MESAS OCUPADAS</span><strong id="busy-count">0</strong></div><div class="metricicon" aria-hidden="true">▤</div></div>
  </div>
-<div class="panel formblock section-note"><h2>Gestão de mesas</h2>
-  <p class="sub">Adicione mesas conforme necessário. Verde: comanda aberta; vermelho: mesa disponível.</p>
+<details id="manage-tables" class="panel formblock section-note"><summary>Gerenciar mesas</summary>
   <form id="add-table-form" class="bf-toolbar"><div class="field"><label for="new-table-number">Número da nova mesa</label><input type="number" min="1" max="9999" id="new-table-number" required placeholder="Ex.: 11"></div><button class="btn" type="submit">＋ Adicionar mesa</button></form>
-</div>
- <div class="panel"><div class="sectiontop"><h2>Mesas do estabelecimento</h2><div class="legend"><span>✓ Livre</span><span>◷ Ocupada</span></div></div><div id="tables" class="tables" aria-label="Mesas cadastradas"></div>
-  <div class="footerhint"><span>Uma comanda aberta por mesa.</span><span>Selecione qualquer mesa para continuar.</span></div>
- </div>
+</details>
+ <section class="table-section" aria-labelledby="table-list-title">
+  <div class="sectiontop"><h2 id="table-list-title">Salão</h2>
+   <div class="table-controls">
+    <label class="field">Mesa<input id="table-search" type="search" placeholder="Buscar número" inputmode="numeric"></label>
+    <label class="field">Status<select id="table-filter"><option value="">Todos</option><option value="available">Livres</option><option value="serving">Em atendimento</option><option value="partial">Pagamento parcial</option><option value="paid">Quitadas</option><option value="inactive">Inativas</option></select></label>
+    <label class="field">Ordenar<select id="table-sort"><option value="number">Por número</option><option value="time">Por tempo de ocupação</option><option value="amount">Por saldo</option></select></label>
+   </div>
+  </div>
+  <div id="tables" class="tables" aria-label="Mesas cadastradas"></div>
+ </section>
  </section>
    <dialog id="cancel-account-dialog" class="panel formblock" aria-labelledby="cancel-account-title">
     <form id="cancel-account-form">
@@ -53,7 +59,7 @@
     </form>
    </dialog>
    <div id="feedback" class="notice info feedback" role="status" aria-live="polite" hidden></div>
-   <p class="note-demo">ⓘ Aplicação local: dados persistidos em SQLite. Não há integração com bancos, Pix ou cartão.</p>
+
   </main>
  </div>
  </div>

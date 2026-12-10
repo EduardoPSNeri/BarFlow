@@ -2,11 +2,13 @@ from collections import Counter
 from typing import NoReturn
 
 from fastapi import HTTPException
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .models import (
     Account,
+    AuditEvent,
     CashShift,
     OrderItem,
     Payment,
@@ -41,12 +43,27 @@ def require_account(db: Session, number: int, account_id: int | None = None) -> 
     return a
 
 
+def check_replay_account(db: Session, original_id: int, number: int, expected_id: int | None):
+    if expected_id is None:
+        matches = require_account(db, number).id == original_id
+    else:
+        original = db.get(Account, original_id)
+        table = db.get(Table, original.table_id)
+        matches = original_id == expected_id and table.number == number
+    if not matches:
+        fail("Identificador reutilizado em outra comanda.", 409)
+
+
 def account_total_cents(account: Account) -> int:
-    return sum(item.unit_price_cents * item.qty for item in account.items)
+    return sum(item.unit_price_cents * item.qty for item in account.items if item.voided_at is None)
+
+
+def refunded_cents(payment: Payment) -> int:
+    return sum(refund.amount_cents for refund in payment.refunds)
 
 
 def paid_cents(account: Account) -> int:
-    return sum(payment.applied_cents for payment in account.payments)
+    return sum(payment.applied_cents - refunded_cents(payment) for payment in account.payments)
 
 
 def unpaid_cents(account: Account) -> int:
@@ -62,7 +79,7 @@ def serialize_account(a: Account, number: int) -> dict:
             "price_cents": i.unit_price_cents,
             "qty": i.qty,
         }
-        for i in a.items
+        for i in a.items if i.voided_at is None
     ]
     pays = [
         {
@@ -71,6 +88,7 @@ def serialize_account(a: Account, number: int) -> dict:
             "received_cents": p.received_cents,
             "applied_cents": p.applied_cents,
             "change_cents": p.change_cents,
+            "refunded_cents": refunded_cents(p),
             "created_at": p.created_at.isoformat(),
         }
         for p in a.payments
@@ -82,6 +100,10 @@ def serialize_account(a: Account, number: int) -> dict:
         "table_number": number,
         "status": a.status,
         "items": items,
+        "voided_items": [
+            {"id": i.id, "name": i.product_name, "qty": i.qty, "reason": i.void_reason}
+            for i in a.items if i.voided_at is not None
+        ],
         "payments": pays,
         "total_cents": total,
         "paid_cents": paid,
@@ -104,13 +126,39 @@ def open_account(db: Session, number: int, user_id: int) -> Account:
     return a
 
 
+def audit(db: Session, user_id: int, action: str, subject: str, details: str) -> None:
+    db.add(AuditEvent(actor_id=user_id, action=action, subject=subject, details=details))
+
+
+def allow_negative_stock(db: Session) -> bool:
+    setting = db.get(Setting, "allow_negative_stock")
+    return setting is not None and setting.value == "true"
+
+
+def reserved_stock(db: Session, product_id: int) -> int:
+    return db.scalar(
+        select(func.coalesce(func.sum(OrderItem.qty), 0))
+        .join(Account, OrderItem.account_id == Account.id)
+        .where(
+            Account.status == "OPEN",
+            OrderItem.product_id == product_id,
+            OrderItem.voided_at.is_(None),
+        )
+    )
+
+
+def verify_stock(db: Session, product: Product, additional: int = 0) -> None:
+    needed = reserved_stock(db, product.id) + additional
+    if product.stock_qty < needed:
+        fail(f"Estoque disponível insuficiente para {product.name}.")
+
+
 def add_item(
     db: Session, number: int, data: ItemIn, user_id: int, account_id: int | None = None
 ) -> OrderItem:
     existing = db.query(OrderItem).filter_by(idempotency_key=data.request_id).first()
     if existing:
-        if existing.account_id != require_account(db, number, account_id).id:
-            fail("Identificador reutilizado em outra comanda.", 409)
+        check_replay_account(db, existing.account_id, number, account_id)
         if (existing.product_id, existing.qty) != (data.product_id, data.qty):
             fail("Identificador reutilizado com dados diferentes.", 409)
         return existing
@@ -118,6 +166,8 @@ def add_item(
     product = db.get(Product, data.product_id)
     if not product or not product.active:
         fail("Produto indisponível.", 404)
+    if product.track_stock and not allow_negative_stock(db):
+        verify_stock(db, product, data.qty)
     item = OrderItem(
         account_id=a.id,
         product_id=product.id,
@@ -133,6 +183,7 @@ def add_item(
     except IntegrityError:
         db.rollback()
         fail("Pedido duplicado, consulte a comanda.", 409)
+    db.expire(a, ["items"])
     return item
 
 
@@ -145,8 +196,7 @@ def pay(
 ) -> Payment:
     existing = db.query(Payment).filter_by(idempotency_key=data.request_id).first()
     if existing:
-        if existing.account_id != require_account(db, number, account_id).id:
-            fail("Identificador reutilizado em outra comanda.", 409)
+        check_replay_account(db, existing.account_id, number, account_id)
         if (existing.method, existing.received_cents) != (
             data.method,
             data.received_cents,
@@ -162,6 +212,10 @@ def pay(
         fail("Comanda sem saldo pendente.")
     if data.method != "dinheiro" and data.received_cents > due:
         fail("Pix ou cartão não pode exceder o saldo.")
+    if not allow_negative_stock(db):
+        product_ids = {item.product_id for item in a.items if item.voided_at is None}
+        for product in db.query(Product).filter(Product.id.in_(product_ids), Product.track_stock.is_(True)):
+            verify_stock(db, product)
     applied = min(data.received_cents, due)
     change = data.received_cents - applied if data.method == "dinheiro" else 0
     p = Payment(
@@ -180,6 +234,7 @@ def pay(
     except IntegrityError:
         db.rollback()
         fail("Pagamento duplicado, atualize a página.", 409)
+    db.expire(a, ["payments"])
     return p
 
 
@@ -187,14 +242,14 @@ def close_account(
     db: Session, number: int, user_id: int, account_id: int | None = None
 ) -> Account:
     a = require_account(db, number, account_id)
-    if not a.items:
+    active_items = [item for item in a.items if item.voided_at is None]
+    if not active_items:
         fail("Não é possível encerrar uma comanda vazia.")
     if unpaid_cents(a) > 0:
         fail("Não é possível encerrar uma comanda com saldo pendente.")
-    allow_neg = db.get(Setting, "allow_negative_stock")
-    allow_negative = allow_neg and allow_neg.value == "true"
+    allow_negative = allow_negative_stock(db)
     quantities = Counter()
-    for item in a.items:
+    for item in active_items:
         quantities[item.product_id] += item.qty
     tracked_products = db.query(Product).filter(
         Product.id.in_(quantities), Product.track_stock.is_(True)

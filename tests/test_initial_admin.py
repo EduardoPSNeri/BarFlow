@@ -18,14 +18,16 @@ def test_default_admin_forced_rotation(tmp_path, monkeypatch):
     env={**os.environ,'BARFLOW_DATA_DIR':str(tmp_path)}
     created=subprocess.run([sys.executable,str(ROOT/'scripts/criar_admin.py')],env=env,capture_output=True,text=True)
     assert created.returncode==0,created.stderr
-    assert 'admin / admin' in created.stdout
+    provisional = next(line.split(": ", 1)[1] for line in created.stdout.splitlines() if line.startswith("Senha provis"))
+    assert len(provisional) >= 20
     with SessionLocal() as db:
         user=db.query(User).filter_by(username='admin').one()
         assert user.must_change_password
         assert user.password_hash != 'admin'
-        assert verify_password(user.password_hash,'admin')
+        assert verify_password(user.password_hash,provisional)
     client=TestClient(app)
-    login=client.post('/api/auth/login',json={'username':'admin','password':'admin'})
+    assert client.post('/api/auth/login',json={'username':'admin','password':'admin'}).status_code == 401
+    login=client.post('/api/auth/login',json={'username':'admin','password':provisional})
     assert login.status_code==200
     assert login.json()['user']['must_change_password'] is True
     csrf=login.json()['csrf_token']
@@ -34,8 +36,8 @@ def test_default_admin_forced_rotation(tmp_path, monkeypatch):
     assert client.get('/alterar-senha.html').status_code==200
     headers={'X-CSRF-Token':csrf}
     assert client.post('/api/auth/change-password',json={'current_password':'incorrect','new_password':'SenhaForte123!'},headers=headers).status_code==400
-    assert client.post('/api/auth/change-password',json={'current_password':'admin','new_password':'admin'},headers=headers).status_code==400
-    changed=client.post('/api/auth/change-password',json={'current_password':'admin','new_password':'SenhaForte123!'},headers=headers)
+    assert client.post('/api/auth/change-password',json={'current_password':provisional,'new_password':provisional},headers=headers).status_code==400
+    changed=client.post('/api/auth/change-password',json={'current_password':provisional,'new_password':'SenhaForte123!'},headers=headers)
     assert changed.status_code==200,changed.text
     assert client.get('/api/auth/me').status_code==401
     assert client.post('/api/auth/login',json={'username':'admin','password':'admin'}).status_code==401
