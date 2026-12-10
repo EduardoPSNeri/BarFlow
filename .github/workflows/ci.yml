@@ -6,6 +6,7 @@ on:
       - main
       - "feat/**"
       - "fix/**"
+      - "refactor/**"
       - "test/**"
   pull_request:
     branches:
@@ -56,4 +57,32 @@ jobs:
       - name: Validar sintaxe JavaScript
         run: |
           node --check Frontend/js/app.js
-          node --check Frontend/js/store.js
+          node --check Frontend/js/workspace.js
+
+  windows-smoke:
+    name: Instalação de código-fonte no Windows
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Preparar rodas de instalação
+        run: python -m pip download --only-binary=:all: -r requirements.txt -d wheelhouse
+      - name: Instalar com pacotes locais e validar SQLite
+        shell: powershell
+        run: |
+          $env:BARFLOW_DATA_DIR = Join-Path $env:RUNNER_TEMP 'barflow-windows-smoke'
+          $env:PIP_NO_INDEX = '1'
+          & .\scripts\instalar_windows.ps1 *> $null
+          if ($LASTEXITCODE -ne 0) { throw "O instalador retornou erro." }
+          @'
+          from backend.main import app
+          from backend.database import engine
+          with engine.connect() as connection:
+              assert connection.exec_driver_sql("PRAGMA integrity_check").scalar_one() == "ok"
+          '@ | & .\.venv\Scripts\python.exe -
+          if ($LASTEXITCODE -ne 0) { throw "Falha de integridade." }
+          & .\.venv\Scripts\python.exe .\scripts\backup.py
+          if ($LASTEXITCODE -ne 0) { throw "Falha de backup." }

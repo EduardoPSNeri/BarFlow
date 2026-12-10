@@ -3,20 +3,20 @@
 <head>
  <meta charset="UTF-8">
  <meta name="viewport" content="width=device-width,initial-scale=1">
- <meta name="description" content="BarFlow: protótipo acadêmico de mesas, pedidos e pagamentos para pequenos bares.">
+ <meta name="description" content="BarFlow: gestão local de mesas, comandas e caixa.">
  <title>BarFlow — Caixa</title>
- <link rel="stylesheet" href="css/global.css">
- 
- <script src="js/app.js" defer></script>
+ <link rel="stylesheet" href="css/global.css"><link rel="stylesheet" href="css/barflow.css"><link rel="icon" href="css/barflow.png">
+
+ <script src="js/workspace.js" defer></script><script src="js/app.js" defer></script>
 </head>
 <body data-page="caixa">
  <div class="shell">
  <aside class="side">
-  <div class="brand"><div class="brandmark" aria-hidden="true">B</div><div><strong>BarFlow</strong><small>GESTÃO SIMPLIFICADA</small></div></div>
+  <div class="brand"><div class="brandmark" aria-hidden="true"></div><div><strong>BarFlow</strong><small>Gestão em movimento</small></div></div>
   <div><div class="group-title">Operação</div><nav class="nav" aria-label="Navegação principal"><a id="nav-mesas" href="index.html"><span class="ico" aria-hidden="true">▦</span><span class="label">Painel de mesas</span></a>
 <a id="nav-pedidos" href="pedidos.html" ><span class="ico" aria-hidden="true">▤</span><span class="label">Registrar pedidos</span></a>
 <a id="nav-pagamentos" href="pagamentos.html" ><span class="ico" aria-hidden="true">▣</span><span class="label">Pagamentos</span></a></nav></div>
-  <div class="side-bottom"><strong>◉ Operação local</strong>Servidor FastAPI e banco SQLite.</div>
+
  </aside>
  <div class="content">
   <header class="topbar"><div class="crumb">BarFlow <span class="crumb-separator">/</span> Caixa</div>
@@ -25,10 +25,13 @@
   <main class="main"><div class="head"><div><div class="eyebrow">Financeiro</div><h1>Abertura e fechamento de caixa</h1><p class="sub">Pagamentos só podem ser registrados com um caixa aberto.</p></div></div>
 <div id="cash-status" class="notice info" role="status"></div>
 <div class="metricrow section-note"><div class="metric panel"><div><span>DINHEIRO</span><strong id="dinheiro-total">R$ 0,00</strong></div></div><div class="metric panel"><div><span>PIX</span><strong id="pix-total">R$ 0,00</strong></div></div><div class="metric panel"><div><span>CARTÃO</span><strong id="cartao-total">R$ 0,00</strong></div></div></div>
-<div class="grid2"><div class="panel formblock"><h2>Abrir caixa</h2><form id="cash-open-form" class="field"><label for="cash-start">Saldo inicial em dinheiro (R$)</label><input id="cash-start" value="0" inputmode="decimal" required><button class="btn">Abrir caixa</button></form></div><div class="panel formblock"><h2>Fechar caixa (administrador)</h2><form id="cash-close-form" class="field"><label for="cash-end">Dinheiro contado no caixa (R$)</label><input id="cash-end" value="0" inputmode="decimal" required><button class="btn">Fechar caixa</button></form></div></div><div class="panel formblock section-note"><h2>Fluxo financeiro deste caixa</h2>
-<div class="bf-grid"><div class="bf-metric"><small>ENTRADAS TOTAIS</small><strong id="cash-in">R$ 0,00</strong></div>
-<div class="bf-metric"><small>SAÍDAS TOTAIS</small><strong id="cash-out">R$ 0,00</strong></div>
-<div class="bf-metric"><small>SALDO LÍQUIDO DO MOVIMENTO</small><strong id="cash-net">R$ 0,00</strong></div>
+<div class="grid2"><div class="panel formblock"><h2>Abrir caixa</h2><form id="cash-open-form" class="field"><label for="cash-start">Saldo inicial em dinheiro (R$)</label><input id="cash-start" value="0" inputmode="decimal" required><button class="btn">Abrir caixa</button></form></div><div class="panel formblock"><h2>Fechar caixa (administrador)</h2><form id="cash-close-form" class="field"><label for="cash-end">Dinheiro contado no caixa (R$)</label><input id="cash-end" value="0" inputmode="decimal" required><label for="cash-reason">Motivo da divergência, se houver</label><input id="cash-reason" minlength="5" maxlength="250"><button class="btn">Fechar caixa</button></form></div></div><div class="panel formblock section-note"><h2>Fluxo financeiro deste caixa</h2>
+<div class="bf-grid"><div class="bf-metric"><small>RECEBIMENTOS DE VENDAS</small><strong id="cash-in">R$ 0,00</strong></div>
+<div class="bf-metric"><small>DESPESAS</small><strong id="cash-out">R$ 0,00</strong></div>
+<div class="bf-metric"><small>ESTORNOS</small><strong id="cash-refunds">R$ 0,00</strong></div>
+<div class="bf-metric"><small>SUPRIMENTOS</small><strong id="cash-supplies">R$ 0,00</strong></div>
+<div class="bf-metric"><small>SANGRIAS</small><strong id="cash-withdrawals">R$ 0,00</strong></div>
+<div class="bf-metric"><small>RESULTADO DO MOVIMENTO</small><strong id="cash-net">R$ 0,00</strong></div>
 <div class="bf-metric"><small>DINHEIRO EM ESPÉCIE PREVISTO</small><strong id="cash-expected">R$ 0,00</strong></div></div>
 <h2>Registrar saída / despesa</h2><p class="sub">Ex.: açougue, diária de funcionário, fornecedores, compras. A saída em dinheiro reduz o valor previsto na gaveta; Pix e cartão são exibidos separadamente.</p>
 <form id="expense-form" class="bf-toolbar">
@@ -37,6 +40,11 @@
 <div class="field"><label for="expense-method">Meio</label><select id="expense-method"><option value="dinheiro">Dinheiro</option><option value="pix">Pix</option><option value="cartao">Cartão</option></select></div>
 <div class="field"><label for="expense-amount">Valor R$</label><input id="expense-amount" required inputmode="decimal" placeholder="Ex.: 50,00"></div>
 <button class="btn" type="submit">Registrar saída</button></form>
+<form id="cash-adjustment-form" class="bf-toolbar">
+<div class="field"><label for="adjustment-kind">Ajuste de gaveta</label><select id="adjustment-kind"><option value="supply">Suprimento</option><option value="withdrawal">Sangria</option></select></div>
+<div class="field"><label for="adjustment-reason">Motivo</label><input id="adjustment-reason" required minlength="5" maxlength="250"></div>
+<div class="field"><label for="adjustment-value">Valor do ajuste (R$)</label><input id="adjustment-value" inputmode="decimal" required></div>
+<button class="btn" type="submit">Registrar ajuste</button></form>
 <h2>Extrato de entradas e saídas</h2><div class="table-scroll bf-ledger"><table class="paytable"><thead><tr><th>DATA</th><th>TIPO</th><th>DESCRIÇÃO</th><th>FORMA</th><th>VALOR</th></tr></thead><tbody id="cash-ledger"></tbody></table></div></div>
 <div id="feedback" class="notice info feedback" role="status" aria-live="polite" hidden></div></main>
  </div>
