@@ -4,7 +4,7 @@
 
 1. Abra [Executável Windows no GitHub Actions](https://github.com/EduardoPSNeri/BarFlow/actions/workflows/windows-package.yml), selecione uma execução aprovada da revisão desejada e baixe o artefato **BarFlow-Windows-x64**. O GitHub pede login para baixar artefatos.
 2. Extraia todos os arquivos de `BarFlow-Windows-x64.zip` para uma pasta gravável e execute `Instalar.bat`. Se o download do GitHub vier em um ZIP externo com o mesmo nome, extraia também o ZIP interno.
-3. Guarde a senha provisória mostrada no terminal. Abra `BarFlow.exe` ou o atalho **BarFlow** na Área de Trabalho ou no menu Iniciar. Entre como `admin` e troque a senha.
+3. Na primeira instalação, escolha o nome de usuário e confirme a senha de 12 a 128 caracteres. Os caracteres da senha ficam ocultos no terminal. Abra `BarFlow.exe` ou o atalho **BarFlow** e entre com a conta que você cadastrou.
 4. Use `Backup.bat` para criar uma cópia verificada. Para encerrar o serviço, feche a janela do BarFlow e execute `Parar.bat`. Fechar a janela mantém o serviço local em execução.
 
 `Instalar.bat` exibe o caminho de `BarFlow.exe` ao concluir. Se esse arquivo foi apagado, execute o instalador do pacote atualizado na mesma pasta para recriá-lo com o compilador .NET Framework 4.x x64 do Windows. A reinstalação na mesma conta preserva o banco e os atalhos são atualizados.
@@ -17,7 +17,7 @@ Antes de atualizar, faça um backup e pare a versão anterior. Em uma instalaç�
 
 ## Instalação a partir do código-fonte
 
-O instalador por código-fonte é destinado a Windows x64 com Python 3.12 e Microsoft Edge ou Google Chrome. Execute `instalar_windows.bat` e acompanhe a configuração. Ao final, conserve em local privado a senha provisória apresentada, execute `iniciar_windows.bat` e faça a troca de senha.
+O instalador por código-fonte é destinado a Windows x64 com Python 3.12 e Microsoft Edge ou Google Chrome. Execute `instalar_windows.bat` e acompanhe a configuração. Na primeira instalação, cadastre o administrador no terminal. Ao final, abra `BarFlow.exe` e use as credenciais que você definiu.
 
 Se o Python não estiver disponível, o script oferece o instalador oficial 3.12.10 e valida sua assinatura. Para instalação desconectada, instale previamente o Python de origem verificada e coloque as rodas de dependências numa pasta `wheelhouse` junto de `requirements.txt`. Em uma máquina online com Python 3.12, prepare:
 

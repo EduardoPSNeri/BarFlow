@@ -136,8 +136,8 @@ try {
         exit 0
     }
 
-    Write-Host 'Configurando acesso inicial do administrador (senha provisoria exclusiva):'
-    & $venvPython (Join-Path $root 'scripts\criar_admin.py')
+    Write-Host 'Configurando o acesso do administrador:'
+    & $venvPython (Join-Path $root 'scripts\criar_admin.py') --interativo
     if ($LASTEXITCODE -ne 0) { throw 'Configuracao do administrador falhou.' }
 
     Write-Host ''

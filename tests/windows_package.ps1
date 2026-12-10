@@ -17,12 +17,15 @@ $exe = Join-Path $folder 'BarFlow.exe'
 Remove-Item -LiteralPath $exe
 Push-Location $folder
 try {
-    $install = cmd /d /c Instalar.bat
+    $username = 'admin-teste'
+    $password = [Guid]::NewGuid().ToString()
+    $install = @($username, $password, 'confirmacao-incorreta', $username, $password, $password) | cmd /d /c Instalar.bat
     if ($LASTEXITCODE -ne 0) { throw "Falha do instalador: $($install | Select-Object -Last 1)" }
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'A instalação não recriou BarFlow.exe.' }
-    $line = $install | Where-Object { $_ -match '^Senha provis.+ria:' } | Select-Object -First 1
-    if (-not $line) { throw 'Senha provisória não foi gerada.' }
-    $password = ($line -split ':', 2)[1].Trim()
+    $messages = $install -join "`n"
+    if (-not $messages.Contains("Administrador cadastrado: $username") -or $messages.Contains($password)) {
+        throw 'O instalador deveria cadastrar o usuário informado sem exibir a senha.'
+    }
 
     $initial = Get-BarFlowServer
     if ((Invoke-RestMethod "$origin/health").status -ne 'ok') { throw 'API indisponível.' }
@@ -31,11 +34,8 @@ try {
     if (-not (Test-Path -LiteralPath (Join-Path $database 'barflow.db'))) { throw 'Banco está fora da pasta de dados esperada.' }
 
     $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-    $auth = Invoke-RestMethod "$origin/api/auth/login" -WebSession $session -Method Post -ContentType 'application/json' -Body (@{username='admin'; password=$password} | ConvertTo-Json -Compress)
-    if (-not $auth.user.must_change_password) { throw 'A troca de senha provisória deveria ser obrigatória.' }
-    $newPassword = [Guid]::NewGuid().ToString()
-    Invoke-RestMethod "$origin/api/auth/change-password" -WebSession $session -Headers @{ 'X-CSRF-Token' = $auth.csrf_token } -Method Post -ContentType 'application/json' -Body (@{current_password=$password; new_password=$newPassword} | ConvertTo-Json -Compress) | Out-Null
-    $auth = Invoke-RestMethod "$origin/api/auth/login" -WebSession $session -Method Post -ContentType 'application/json' -Body (@{username='admin'; password=$newPassword} | ConvertTo-Json -Compress)
+    $auth = Invoke-RestMethod "$origin/api/auth/login" -WebSession $session -Method Post -ContentType 'application/json' -Body (@{username=$username; password=$password} | ConvertTo-Json -Compress)
+    if ($auth.user.must_change_password) { throw 'A senha escolhida deveria estar ativa desde o primeiro acesso.' }
     Invoke-RestMethod "$origin/api/tables" -WebSession $session -Headers @{ 'X-CSRF-Token' = $auth.csrf_token } -Method Post -ContentType 'application/json' -Body '{"number":7}' | Out-Null
 
     $shell = New-Object -ComObject WScript.Shell

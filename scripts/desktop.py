@@ -256,7 +256,7 @@ def main():
                     raise RuntimeError("Encerre o programa que usa a porta 8000 antes de instalar o BarFlow.")
                 from scripts.criar_admin import main as setup_admin
 
-                setup_admin()
+                setup_admin(interactive=True)
             elif not (folder / "barflow.db").is_file():
                 raise RuntimeError("Execute Instalar.bat antes de abrir o BarFlow.")
 

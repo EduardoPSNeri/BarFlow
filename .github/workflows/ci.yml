@@ -76,7 +76,8 @@ jobs:
         run: |
           $env:BARFLOW_DATA_DIR = Join-Path $env:RUNNER_TEMP 'barflow-windows-smoke'
           $env:PIP_NO_INDEX = '1'
-          & .\scripts\instalar_windows.ps1 *> $null
+          $password = [Guid]::NewGuid().ToString()
+          @('admin-ci', $password, $password) | powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\instalar_windows.ps1 *> $null
           if ($LASTEXITCODE -ne 0) { throw "O instalador retornou erro." }
           @'
           from backend.main import app
