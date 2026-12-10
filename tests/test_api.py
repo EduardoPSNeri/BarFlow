@@ -351,3 +351,33 @@ def test_waiter_permission_and_history_snapshot(setup):
     }).status_code == 200
     assert client.get("/api/cash/current").json()["receipts_cents"]["credito"] == 1400
     assert client.get("/api/audit").json()[0]["action"] == "product.price"
+
+
+def test_closed_cash_replay_payment_and_single_stock_debit(setup):
+    from concurrent.futures import ThreadPoolExecutor
+
+    req, client = setup
+    product_id = req("POST", "/api/products", {"name": "Pizza", "price_cents": 2500, "stock_qty": 3}).json()["id"]
+    account_id = req("POST", "/api/tables/3/open").json()["id"]
+    assert req("POST", "/api/tables/3/items", {
+        "product_id": product_id, "qty": 1, "request_id": "single-sale-item",
+    }).status_code == 200
+    payment_url = f"/api/tables/3/payments?account_id={account_id}"
+    payload = {"method": "debito", "received_cents": 2500, "request_id": "original-sale-pay"}
+    assert req("POST", payment_url, payload).status_code == 400
+    assert client.get("/api/tables/3/account").json()["payments"] == []
+    assert req("POST", "/api/cash/open", {"starting_cash_cents": 0}).status_code == 200
+    assert req("POST", payment_url, {**payload, "received_cents": 2501}).status_code == 400
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, replay = pool.map(lambda _: req("POST", payment_url, payload), range(2))
+    assert first.status_code == replay.status_code == 200
+    assert first.json() == replay.json()
+
+    close_url = f"/api/tables/3/close?account_id={account_id}"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        closures = list(pool.map(lambda _: req("POST", close_url), range(2)))
+    assert sorted(response.status_code for response in closures) == [200, 404]
+    assert req("POST", payment_url, payload).json() == first.json()
+    assert client.get("/api/products").json()[0]["stock_qty"] == 2
+    movements = client.get("/api/stock/movements").json()
+    assert [row["delta"] for row in movements if row["account_id"] == account_id] == [-1]
