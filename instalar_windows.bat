@@ -10,5 +10,5 @@ if not "%RESULTADO%"=="0" (
 ) else (
   echo [OK] Instalacao finalizada. Abra BarFlow.exe na pasta da instalacao.
 )
-pause
+if not defined BARFLOW_NO_PAUSE pause
 exit /b %RESULTADO%
