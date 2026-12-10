@@ -11,7 +11,7 @@
 
 A API impõe essas permissões em cada rota. Senhas usam Argon2id. O cookie de sessão é HttpOnly, SameSite Strict e tem oito horas de duração. O modo de demonstração HTTPS usa a flag Secure. O banco guarda hashes do token da sessão e do CSRF. Logout e troca de senha revogam sessões. As regras de CSP restringem scripts e folhas de estilo à origem. As consultas operacionais usam SQLAlchemy com parâmetros.
 
-A instalação gera uma senha provisória exclusiva. Para uma conta antiga que ainda usa a senha padrão, rode `scripts/criar_admin.py` com a pasta de dados da instalação. A ferramenta troca a senha anterior e revoga sessões vinculadas. Senhas antigas já trocadas são preservadas. A senha provisória aparece apenas na saída local do script.
+O instalador solicita nome de usuário e senha com confirmação para a primeira conta administrativa. A senha fica oculta no terminal. Para uma conta antiga que ainda usa a senha padrão, rode `scripts/criar_admin.py --interativo` com a pasta de dados da instalação. A ferramenta troca a senha anterior e revoga sessões vinculadas. Reinstalações preservam administradores já configurados e suas credenciais.
 
 O `pip-audit` identificou avisos na Starlette 0.50.0 da linha de base, incluindo PYSEC-2026-161, 2280, 2281, 248 e 249. Atualizamos FastAPI para 0.167.0 e Starlette para 1.10.0. Na nova resolução, a ferramenta retornou **No known vulnerabilities found**. A operação local continua usando as mesmas APIs.
 
