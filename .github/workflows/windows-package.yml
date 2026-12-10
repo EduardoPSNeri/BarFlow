@@ -1,0 +1,48 @@
+name: Executável Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, feat/barflow-executavel-windows]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Compilar e testar BarFlow.exe
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      BARFLOW_NO_PAUSE: "1"
+      BARFLOW_NO_BROWSER: "1"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - name: Baixar dependências do pacote
+        run: |
+          python -m pip download --only-binary=:all: -r requirements.txt -d wheelhouse
+      - name: Compilar o executável com o ícone BarFlow
+        shell: pwsh
+        run: |
+          python -m scripts.package_windows icon release/BarFlow.ico
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao gerar o ícone." }
+          $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $exe = Join-Path (Get-Location).Path 'release\BarFlow.exe'
+          $icon = (Resolve-Path release/BarFlow.ico).Path
+          & $compiler /nologo /codepage:65001 /target:winexe /platform:x64 /reference:System.Windows.Forms.dll "/win32icon:$icon" "/out:$exe" scripts/BarFlowLauncher.cs
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar BarFlow.exe." }
+          python -m scripts.package_windows zip release/BarFlow-Windows-x64.zip wheelhouse release/BarFlow.exe
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao montar o ZIP." }
+      - name: Testar a instalação e o executável extraídos do ZIP
+        shell: pwsh
+        run: ./tests/windows_package.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BarFlow-Windows-x64
+          path: release/BarFlow-Windows-x64.zip
+          if-no-files-found: error

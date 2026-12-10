@@ -1,6 +1,8 @@
 ﻿# BarFlow - instalacao local para Windows 10/11.
 # Baixa Python 3.12.10 somente quando necessario, apos confirmacao,
 # diretamente da Python Software Foundation e valida a assinatura digital.
+param([switch]$PacoteDesktop)
+
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
 $root = (Get-Location).Path
@@ -12,8 +14,8 @@ $venvPython = Join-Path $root '.venv\Scripts\python.exe'
 function Test-Python312([string]$executable) {
     if (-not $executable -or -not (Test-Path -LiteralPath $executable)) { return $false }
     try {
-        $version = & $executable -c 'import sys; print(sys.version_info.major, sys.version_info.minor)' 2>$null
-        return (($LASTEXITCODE -eq 0) -and (($version | Select-Object -Last 1).Trim() -eq '3 12'))
+        $version = & $executable -c 'import sys; print(sys.version_info.major, sys.version_info.minor, sys.maxsize > 2**32)' 2>$null
+        return (($LASTEXITCODE -eq 0) -and (($version | Select-Object -Last 1).Trim() -eq '3 12 True'))
     } catch { return $false }
 }
 
@@ -115,6 +117,14 @@ try {
     & $venvPython -c 'import fastapi,uvicorn,sqlalchemy,argon2,pydantic'
     if ($LASTEXITCODE -ne 0) { throw 'Bibliotecas nao foram importadas corretamente.' }
     Write-Host 'Dependencias essenciais OK' -ForegroundColor Green
+
+    if ($PacoteDesktop) {
+        Write-Host 'Configurando o BarFlow Desktop e seus atalhos...'
+        & $venvPython -m scripts.desktop install
+        if ($LASTEXITCODE -ne 0) { throw 'Configuracao do BarFlow Desktop falhou.' }
+        Write-Host 'Instalacao concluida. Use BarFlow.exe ou o atalho BarFlow.' -ForegroundColor Green
+        exit 0
+    }
 
     Write-Host 'Configurando acesso inicial do administrador (senha provisoria exclusiva):'
     & $venvPython (Join-Path $root 'scripts\criar_admin.py')

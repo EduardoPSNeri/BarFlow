@@ -12,12 +12,12 @@ from backend.backup import backup_database
 from backend.database import DATA_DIR, DB_PATH
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--destino", type=Path, default=DATA_DIR / "backups")
     parser.add_argument("--reter", type=int, default=None, metavar="N",
                         help="Conserva N cópias desta rotina após verificar a cópia nova.")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.reter is not None and args.reter < 1:
         parser.error("--reter deve ser pelo menos 1.")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")

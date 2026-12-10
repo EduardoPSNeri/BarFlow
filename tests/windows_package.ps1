@@ -1,0 +1,112 @@
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$folder = Join-Path $env:RUNNER_TEMP 'Pacote BarFlow extraido'
+Expand-Archive release/BarFlow-Windows-x64.zip $folder
+$env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'BarFlow usuario de teste'
+$env:PIP_NO_INDEX = '1'
+Remove-Item Env:BARFLOW_DATA_DIR -ErrorAction SilentlyContinue
+$database = Join-Path $env:LOCALAPPDATA 'BarFlow'
+$origin = 'http://127.0.0.1:8000'
+
+function Get-BarFlowServer {
+    $token = (Get-Content -LiteralPath (Join-Path $database 'desktop.token') -Raw).Trim()
+    Invoke-RestMethod "$origin/_barflow/desktop" -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 3
+}
+
+Push-Location $folder
+try {
+    $install = cmd /d /c Instalar.bat
+    if ($LASTEXITCODE -ne 0) { throw "Falha do instalador: $($install | Select-Object -Last 1)" }
+    $line = $install | Where-Object { $_ -match '^Senha provis.+ria:' } | Select-Object -First 1
+    if (-not $line) { throw 'Senha provisória não foi gerada.' }
+    $password = ($line -split ':', 2)[1].Trim()
+
+    $initial = Get-BarFlowServer
+    if ((Invoke-RestMethod "$origin/health").status -ne 'ok') { throw 'API indisponível.' }
+    if ((Invoke-WebRequest "$origin/login.html").Content -notmatch 'BarFlow') { throw 'Interface ausente.' }
+    if ((Invoke-WebRequest "$origin/js/app.js").StatusCode -ne 200) { throw 'JavaScript ausente.' }
+    if (-not (Test-Path -LiteralPath (Join-Path $database 'barflow.db'))) { throw 'Banco está fora da pasta de dados esperada.' }
+
+    $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    $auth = Invoke-RestMethod "$origin/api/auth/login" -WebSession $session -Method Post -ContentType 'application/json' -Body (@{username='admin'; password=$password} | ConvertTo-Json -Compress)
+    if (-not $auth.user.must_change_password) { throw 'A troca de senha provisória deveria ser obrigatória.' }
+    $newPassword = [Guid]::NewGuid().ToString()
+    Invoke-RestMethod "$origin/api/auth/change-password" -WebSession $session -Headers @{ 'X-CSRF-Token' = $auth.csrf_token } -Method Post -ContentType 'application/json' -Body (@{current_password=$password; new_password=$newPassword} | ConvertTo-Json -Compress) | Out-Null
+    $auth = Invoke-RestMethod "$origin/api/auth/login" -WebSession $session -Method Post -ContentType 'application/json' -Body (@{username='admin'; password=$newPassword} | ConvertTo-Json -Compress)
+    Invoke-RestMethod "$origin/api/tables" -WebSession $session -Headers @{ 'X-CSRF-Token' = $auth.csrf_token } -Method Post -ContentType 'application/json' -Body '{"number":7}' | Out-Null
+
+    $exe = Join-Path $folder 'BarFlow.exe'
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($location in @('Desktop', 'Programs')) {
+        $path = Join-Path ($shell.SpecialFolders.Item($location)) 'BarFlow.lnk'
+        if (-not (Test-Path -LiteralPath $path)) { throw "Atalho ausente em $location." }
+        $shortcut = $shell.CreateShortcut($path)
+        if ($shortcut.TargetPath -ne $exe -or
+            $shortcut.WorkingDirectory -ne $folder -or
+            $shortcut.IconLocation -notmatch ('^' + [regex]::Escape($exe) + ',\s*0$')) {
+            throw "Atalho incorreto em $location."
+        }
+    }
+
+    Add-Type -AssemblyName System.Drawing
+    $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($exe)
+    $bitmap = $icon.ToBitmap()
+    try {
+        if ($bitmap.GetPixel(2,2).ToArgb() -ne [System.Drawing.ColorTranslator]::FromHtml('#ff7849').ToArgb()) {
+            throw 'Ícone da marca ausente.'
+        }
+    } finally {
+        $bitmap.Dispose()
+        $icon.Dispose()
+    }
+
+    $launcher = Start-Process -FilePath $exe -WorkingDirectory $env:RUNNER_TEMP -PassThru
+    if (-not $launcher.WaitForExit(35000) -or $launcher.ExitCode -ne 0 -or (Get-BarFlowServer).pid -ne $initial.pid) {
+        throw 'O executável deveria reutilizar a instância existente.'
+    }
+
+    cmd /d /c Parar.bat
+    if ($LASTEXITCODE -ne 0 -or (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue)) {
+        throw 'O servidor não liberou a porta.'
+    }
+
+    $foreign = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 8000)
+    $foreign.Start()
+    try {
+        & .\.venv\Scripts\python.exe -m scripts.desktop open 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 1 -or -not (Get-NetTCPConnection -LocalPort 8000 -State Listen -OwningProcess $PID)) {
+            throw 'O iniciador interferiu com a porta de outro programa.'
+        }
+    } finally {
+        $foreign.Stop()
+    }
+
+    $launchers = 1..2 | ForEach-Object { Start-Process -FilePath $exe -PassThru }
+    foreach ($launcher in $launchers) {
+        if (-not $launcher.WaitForExit(35000) -or $launcher.ExitCode -ne 0) {
+            throw 'Falha ao abrir BarFlow.exe simultaneamente.'
+        }
+    }
+    $newServer = Get-BarFlowServer
+    $listeners = @(Get-NetTCPConnection -LocalPort 8000 -State Listen)
+    if ($newServer.pid -eq $initial.pid -or $listeners.Count -ne 1 -or $listeners[0].OwningProcess -ne $newServer.pid) {
+        throw 'Deveria haver só uma instância após reabrir.'
+    }
+    $tables = Invoke-RestMethod "$origin/api/tables" -WebSession $session
+    if ($tables.Count -ne 1 -or $tables[0].number -ne 7) { throw 'A mesa não foi preservada.' }
+
+    cmd /d /c Backup.bat
+    if ($LASTEXITCODE -ne 0 -or (Get-ChildItem "$database/backups/*.db").Count -ne 1) {
+        throw 'O backup verificado não foi criado.'
+    }
+
+    $reinstall = cmd /d /c Instalar.bat
+    if ($LASTEXITCODE -ne 0 -or -not ($reinstall -match 'existente preservado')) {
+        throw 'A reinstalação deveria preservar o administrador.'
+    }
+    $tables = Invoke-RestMethod "$origin/api/tables" -WebSession $session
+    if ($tables.Count -ne 1 -or $tables[0].number -ne 7) { throw 'A reinstalação não preservou os dados.' }
+} finally {
+    if (Test-Path '.venv\Scripts\python.exe') { cmd /d /c Parar.bat }
+    Pop-Location
+}

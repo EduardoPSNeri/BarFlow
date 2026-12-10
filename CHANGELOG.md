@@ -2,6 +2,7 @@
 
 ## 3.0.0-rc.1
 
+- Pacote Windows x64 com inicializador gráfico `BarFlow.exe`, ícone, atalhos, dependências locais e comandos de backup e encerramento.
 - Senha temporária aleatória e obrigatoriedade de rotação, seis perfis com autorização na API e trilha administrativa.
 - Idempotência de despesas, movimentos de estoque, estornos e ajustes de caixa. Reenvio de pedidos e pagamentos com chave estável na aba.
 - Reserva de unidades nas comandas abertas, baixa no encerramento e cancelamento auditado de itens.

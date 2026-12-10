@@ -6,7 +6,7 @@ Gestão local de mesas, comandas, pedidos, estoque e caixa para bares e pequenos
 
 ## Primeira execução
 
-No Windows, siga o [guia de instalação](docs/instalacao-windows.md). Para desenvolvimento ou demonstração em Python 3.12:
+No Windows, o pacote **BarFlow-Windows-x64** inclui `Instalar.bat`, `BarFlow.exe`, atalhos e comandos de backup e encerramento. Consulte o [guia de instalação](docs/instalacao-windows.md). Para desenvolvimento ou demonstração em Python 3.12:
 
 ```sh
 python -m venv .venv
