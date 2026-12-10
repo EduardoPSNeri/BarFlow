@@ -6,6 +6,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError, VerificationError
 from .database import get_db
 from .models import User, AuthSession
+from .permissions import Permission, permitted
 ph=PasswordHasher()
 def hash_password(password:str)->str:return ph.hash(password)
 def verify_password(encoded:str,password:str)->bool:
@@ -36,6 +37,11 @@ def auth(request:Request,db:Session=Depends(get_db))->User:
     request.state.auth_session=session
     return user
 
-def admin(user:User=Depends(auth))->User:
-    if user.role!='ADMINISTRADOR':raise HTTPException(403,'Acesso restrito ao administrador.')
-    return user
+
+def require(permission: Permission):
+    def verify(user: User = Depends(auth)) -> User:
+        if permission not in permitted(user.role):
+            raise HTTPException(403, "Seu perfil não tem permissão para esta operação.")
+        return user
+
+    return verify

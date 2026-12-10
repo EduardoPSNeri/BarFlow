@@ -2,11 +2,13 @@ from collections import Counter
 from typing import NoReturn
 
 from fastapi import HTTPException
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .models import (
     Account,
+    AuditEvent,
     CashShift,
     OrderItem,
     Payment,
@@ -124,6 +126,33 @@ def open_account(db: Session, number: int, user_id: int) -> Account:
     return a
 
 
+def audit(db: Session, user_id: int, action: str, subject: str, details: str) -> None:
+    db.add(AuditEvent(actor_id=user_id, action=action, subject=subject, details=details))
+
+
+def allow_negative_stock(db: Session) -> bool:
+    setting = db.get(Setting, "allow_negative_stock")
+    return setting is not None and setting.value == "true"
+
+
+def reserved_stock(db: Session, product_id: int) -> int:
+    return db.scalar(
+        select(func.coalesce(func.sum(OrderItem.qty), 0))
+        .join(Account, OrderItem.account_id == Account.id)
+        .where(
+            Account.status == "OPEN",
+            OrderItem.product_id == product_id,
+            OrderItem.voided_at.is_(None),
+        )
+    )
+
+
+def verify_stock(db: Session, product: Product, additional: int = 0) -> None:
+    needed = reserved_stock(db, product.id) + additional
+    if product.stock_qty < needed:
+        fail(f"Estoque disponível insuficiente para {product.name}.")
+
+
 def add_item(
     db: Session, number: int, data: ItemIn, user_id: int, account_id: int | None = None
 ) -> OrderItem:
@@ -137,6 +166,8 @@ def add_item(
     product = db.get(Product, data.product_id)
     if not product or not product.active:
         fail("Produto indisponível.", 404)
+    if product.track_stock and not allow_negative_stock(db):
+        verify_stock(db, product, data.qty)
     item = OrderItem(
         account_id=a.id,
         product_id=product.id,
@@ -152,6 +183,7 @@ def add_item(
     except IntegrityError:
         db.rollback()
         fail("Pedido duplicado, consulte a comanda.", 409)
+    db.expire(a, ["items"])
     return item
 
 
@@ -180,6 +212,10 @@ def pay(
         fail("Comanda sem saldo pendente.")
     if data.method != "dinheiro" and data.received_cents > due:
         fail("Pix ou cartão não pode exceder o saldo.")
+    if not allow_negative_stock(db):
+        product_ids = {item.product_id for item in a.items if item.voided_at is None}
+        for product in db.query(Product).filter(Product.id.in_(product_ids), Product.track_stock.is_(True)):
+            verify_stock(db, product)
     applied = min(data.received_cents, due)
     change = data.received_cents - applied if data.method == "dinheiro" else 0
     p = Payment(
@@ -198,6 +234,7 @@ def pay(
     except IntegrityError:
         db.rollback()
         fail("Pagamento duplicado, atualize a página.", 409)
+    db.expire(a, ["payments"])
     return p
 
 
@@ -210,8 +247,7 @@ def close_account(
         fail("Não é possível encerrar uma comanda vazia.")
     if unpaid_cents(a) > 0:
         fail("Não é possível encerrar uma comanda com saldo pendente.")
-    allow_neg = db.get(Setting, "allow_negative_stock")
-    allow_negative = allow_neg and allow_neg.value == "true"
+    allow_negative = allow_negative_stock(db)
     quantities = Counter()
     for item in active_items:
         quantities[item.product_id] += item.qty

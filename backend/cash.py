@@ -5,11 +5,12 @@ from sqlalchemy.orm import Session
 from .database import get_db
 from .models import Account, CashExpense, CashShift, Payment, Table, User, now
 from .schemas import CashAdjustmentIn, ExpenseIn, RefundIn, ShiftCloseIn, ShiftOpenIn
-from .security import admin, auth
+from .permissions import Permission
+from .security import require
 from .services import current_shift, fail, refunded_cents
 
 router = APIRouter(prefix="/api", tags=["cash"])
-PAYMENT_METHODS = ("dinheiro", "pix", "cartao")
+PAYMENT_METHODS = ("dinheiro", "pix", "cartao", "credito", "debito")
 
 
 def money_totals(pays, expenses, start=0):
@@ -88,8 +89,13 @@ def ledger_rows(db, pays, expenses):
     return sorted(rows, key=lambda r: (r["created_at"], r["id"]), reverse=True)
 
 
+@router.get("/cash/status")
+def cash_status(user: User = Depends(require(Permission.CASH_STATUS)), db: Session = Depends(get_db)):
+    return {"open": current_shift(db) is not None}
+
+
 @router.get("/cash/current")
-def cash_current(user: User = Depends(auth), db: Session = Depends(get_db)):
+def cash_current(user: User = Depends(require(Permission.CASH)), db: Session = Depends(get_db)):
     s = current_shift(db)
     if not s:
         return {"open": False}
@@ -108,7 +114,7 @@ def cash_current(user: User = Depends(auth), db: Session = Depends(get_db)):
 
 @router.post("/cash/open")
 def cash_open(
-    body: ShiftOpenIn, user: User = Depends(auth), db: Session = Depends(get_db)
+    body: ShiftOpenIn, user: User = Depends(require(Permission.CASH)), db: Session = Depends(get_db)
 ):
     if current_shift(db):
         fail("Já existe caixa aberto.")
@@ -120,11 +126,13 @@ def cash_open(
 
 @router.post("/cash/close")
 def cash_close(
-    body: ShiftCloseIn, user: User = Depends(admin), db: Session = Depends(get_db)
+    body: ShiftCloseIn, user: User = Depends(require(Permission.CASH_CONTROL)), db: Session = Depends(get_db)
 ):
     s = current_shift(db)
     if not s:
         fail("Nenhum caixa aberto.")
+    if body.shift_id is not None and s.id != body.shift_id:
+        fail("O turno de caixa mudou. Atualize a página antes de fechar.", 409)
     pays = db.query(Payment).filter_by(cash_shift_id=s.id).all()
     expenses = db.query(CashExpense).filter_by(cash_shift_id=s.id).all()
     expected = money_totals(pays, expenses, s.starting_cash_cents)[
@@ -178,7 +186,7 @@ def verify_physical_cash(db, shift, method, amount):
 
 @router.post("/cash/adjustments", status_code=201)
 def adjustment(
-    body: CashAdjustmentIn, user: User = Depends(admin), db: Session = Depends(get_db)
+    body: CashAdjustmentIn, user: User = Depends(require(Permission.CASH_CONTROL)), db: Session = Depends(get_db)
 ):
     category = "Suprimento" if body.kind == "supply" else "Sangria"
     existing = cash_event_replay(db, body.request_id, body.kind, body.reason, category, "dinheiro", body.amount_cents)
@@ -199,7 +207,7 @@ def adjustment(
 
 @router.post("/payments/{payment_id}/refunds", status_code=201)
 def refund(
-    payment_id: int, body: RefundIn, user: User = Depends(admin), db: Session = Depends(get_db)
+    payment_id: int, body: RefundIn, user: User = Depends(require(Permission.CASH_CONTROL)), db: Session = Depends(get_db)
 ):
     payment = db.get(Payment, payment_id)
     if payment is None:
@@ -227,7 +235,7 @@ def refund(
 
 
 @router.get("/cash/shifts")
-def shift_history(user: User = Depends(admin), db: Session = Depends(get_db)):
+def shift_history(user: User = Depends(require(Permission.CASH_CONTROL)), db: Session = Depends(get_db)):
     shifts = db.query(CashShift).order_by(CashShift.id.desc()).limit(50).all()
     return [
         {
@@ -247,7 +255,7 @@ def shift_history(user: User = Depends(admin), db: Session = Depends(get_db)):
 
 @router.post("/cash/expenses", status_code=201)
 def create_expense(
-    body: ExpenseIn, user: User = Depends(auth), db: Session = Depends(get_db)
+    body: ExpenseIn, user: User = Depends(require(Permission.CASH)), db: Session = Depends(get_db)
 ):
     existing = cash_event_replay(
         db, body.request_id, "expense", body.description, body.category, body.method, body.amount_cents
@@ -271,7 +279,7 @@ def create_expense(
 
 
 @router.get("/cash/ledger")
-def cash_ledger(user: User = Depends(auth), db: Session = Depends(get_db)):
+def cash_ledger(user: User = Depends(require(Permission.CASH)), db: Session = Depends(get_db)):
     shift = current_shift(db)
     if not shift:
         return {"open": False, "rows": []}

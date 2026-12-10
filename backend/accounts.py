@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session, selectinload
 from .database import get_db
 from .models import Account, OrderItem, Payment, Table, User, now
 from .schemas import CancelIn, ItemIn, PayIn, TableIn
-from .security import admin, auth
+from .permissions import Permission
+from .security import require
 from .services import (
     account_total_cents,
     active_account,
@@ -26,7 +27,7 @@ ExpectedAccount = Annotated[int | None, Query(gt=0)]
 
 
 @router.get("/tables")
-def tables(user: User = Depends(auth), db: Session = Depends(get_db)):
+def tables(user: User = Depends(require(Permission.TABLES)), db: Session = Depends(get_db)):
     query = (
         select(Table, Account)
         .outerjoin(
@@ -46,12 +47,12 @@ def tables(user: User = Depends(auth), db: Session = Depends(get_db)):
 
 
 @router.post("/tables/{number}/open")
-def open_table(number: int, user: User = Depends(auth), db: Session = Depends(get_db)):
+def open_table(number: int, user: User = Depends(require(Permission.SERVICE)), db: Session = Depends(get_db)):
     return serialize_account(open_account(db, number, user.id), number)
 
 
 @router.get("/tables/{number}/account")
-def account(number: int, user: User = Depends(auth), db: Session = Depends(get_db)):
+def account(number: int, user: User = Depends(require(Permission.TABLES)), db: Session = Depends(get_db)):
     return serialize_account(require_account(db, number), number)
 
 
@@ -59,7 +60,7 @@ def account(number: int, user: User = Depends(auth), db: Session = Depends(get_d
 def item(
     number: int,
     body: ItemIn,
-    user: User = Depends(auth),
+    user: User = Depends(require(Permission.SERVICE)),
     db: Session = Depends(get_db),
     account_id: ExpectedAccount = None,
 ):
@@ -71,7 +72,7 @@ def item(
 def payment(
     number: int,
     body: PayIn,
-    user: User = Depends(auth),
+    user: User = Depends(require(Permission.PAYMENT)),
     db: Session = Depends(get_db),
     account_id: ExpectedAccount = None,
 ):
@@ -86,7 +87,7 @@ def payment(
 @router.post("/tables/{number}/close")
 def close(
     number: int,
-    user: User = Depends(auth),
+    user: User = Depends(require(Permission.PAYMENT)),
     db: Session = Depends(get_db),
     account_id: ExpectedAccount = None,
 ):
@@ -99,7 +100,7 @@ def void_item(
     number: int,
     item_id: int,
     body: CancelIn,
-    user: User = Depends(admin),
+    user: User = Depends(require(Permission.SERVICE_ADMIN)),
     db: Session = Depends(get_db),
     account_id: ExpectedAccount = None,
 ):
@@ -123,7 +124,7 @@ def void_item(
 def cancel(
     number: int,
     body: CancelIn,
-    user: User = Depends(admin),
+    user: User = Depends(require(Permission.SERVICE_ADMIN)),
     db: Session = Depends(get_db),
     account_id: ExpectedAccount = None,
 ):
@@ -140,7 +141,7 @@ def cancel(
 
 @router.post("/tables", status_code=201)
 def create_table(
-    body: TableIn, user: User = Depends(admin), db: Session = Depends(get_db)
+    body: TableIn, user: User = Depends(require(Permission.SERVICE_ADMIN)), db: Session = Depends(get_db)
 ):
     t = db.query(Table).filter_by(number=body.number).first()
     if t:
@@ -156,7 +157,7 @@ def create_table(
 
 @router.delete("/tables/{number}")
 def deactivate_table(
-    number: int, user: User = Depends(admin), db: Session = Depends(get_db)
+    number: int, user: User = Depends(require(Permission.SERVICE_ADMIN)), db: Session = Depends(get_db)
 ):
     t = db.query(Table).filter_by(number=number, active=True).first()
     if not t:

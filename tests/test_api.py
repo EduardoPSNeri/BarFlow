@@ -61,8 +61,11 @@ def test_auth_permissions_and_stock_policy(setup):
     pid=r.json()['id']
     assert req('POST','/api/cash/open',{'starting_cash_cents':0}).status_code==200
     assert req('POST','/api/tables/2/open').status_code==200
+    assert req('POST','/api/tables/2/items',{'product_id':pid,'qty':1,'request_id':'water-item-001'}).status_code==400
+    assert req('PUT','/api/settings',{'allow_negative_stock':True}).status_code==200
     assert req('POST','/api/tables/2/items',{'product_id':pid,'qty':1,'request_id':'water-item-001'}).status_code==200
     assert req('POST','/api/tables/2/payments',{'method':'pix','received_cents':500,'request_id':'water-pay-001'}).status_code==200
+    assert req('PUT','/api/settings',{'allow_negative_stock':False}).status_code==200
     assert req('POST','/api/tables/2/close').status_code==400
     assert req('PUT','/api/settings',{'allow_negative_stock':True}).status_code==200
     assert req('POST','/api/tables/2/close').status_code==200
@@ -301,3 +304,50 @@ def test_audited_cash_adjustments_refunds_and_item_void(setup):
     result = req("POST", "/api/cash/close", {"counted_cash_cents": 799, "difference_reason": "Diferença de contagem"})
     assert result.json()["difference_cents"] == -1
     assert client.get("/api/cash/shifts").json()[0]["difference_reason"] == "Diferença de contagem"
+
+
+def test_stock_reservation_blocks_removal_and_stock_retries_are_idempotent(setup):
+    req, client = setup
+    product_id = req("POST", "/api/products", {"name": "Chá", "price_cents": 500, "stock_qty": 3}).json()["id"]
+    stock_url = f"/api/products/{product_id}/stock"
+    assert req("POST", "/api/tables/5/open").status_code == 200
+    assert req("POST", "/api/tables/5/items", {
+        "product_id": product_id, "qty": 2, "request_id": "reserve-order-1"
+    }).status_code == 200
+    movement = {"delta": -2, "reason": "Avaria", "request_id": "reserve-stock-1"}
+    assert req("POST", stock_url, movement).status_code == 400
+    allowed = {**movement, "delta": -1}
+    assert req("POST", stock_url, allowed).json()["stock_qty"] == 2
+    assert req("POST", stock_url, allowed).json()["stock_qty"] == 2
+    assert req("POST", stock_url, movement).status_code == 409
+    assert client.get("/api/products").json()[0]["stock_qty"] == 2
+
+
+def test_waiter_permission_and_history_snapshot(setup):
+    req, client = setup
+    product_id = req("POST", "/api/products", {"name": "Torta", "price_cents": 1400, "stock_qty": 6}).json()["id"]
+    password = "senha-teste-garcom"
+    assert req("POST", "/api/users", {"username": "garcom", "password": password, "role": "GARCOM"}).status_code == 200
+    assert req("POST", "/api/cash/open", {"starting_cash_cents": 0}).status_code == 200
+    with TestClient(client.app) as waiter:
+        token = waiter.post("/api/auth/login", json={"username": "garcom", "password": password}).json()["csrf_token"]
+        headers = {"X-CSRF-Token": token}
+        assert waiter.get("/api/cash/status").json() == {"open": True}
+        assert waiter.get("/api/cash/current").status_code == 403
+        assert waiter.get("/api/audit").status_code == 403
+        assert waiter.post("/api/tables/2/open", headers=headers).status_code == 200
+        assert waiter.post("/api/tables/2/items", headers=headers, json={
+            "product_id": product_id, "qty": 1, "request_id": "waiter-item-1",
+        }).status_code == 200
+        assert waiter.post("/api/tables/2/payments", headers=headers, json={
+            "method": "credito", "received_cents": 1400, "request_id": "waiter-pay-1",
+        }).status_code == 403
+    assert req("PUT", f"/api/products/{product_id}", {
+        "name": "Torta", "price_cents": 2600, "stock_qty": 6,
+    }).status_code == 200
+    assert client.get("/api/tables/2/account").json()["total_cents"] == 1400
+    assert req("POST", "/api/tables/2/payments", {
+        "method": "credito", "received_cents": 1400, "request_id": "cash-credit-1",
+    }).status_code == 200
+    assert client.get("/api/cash/current").json()["receipts_cents"]["credito"] == 1400
+    assert client.get("/api/audit").json()[0]["action"] == "product.price"

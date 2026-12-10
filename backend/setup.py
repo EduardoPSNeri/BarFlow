@@ -8,7 +8,7 @@ from .backup import backup_database
 from .database import Base, DB_PATH, engine
 from . import models  # Registra os modelos também quando iniciado por scripts.
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 4
 
 
 def initialize_schema() -> None:
@@ -32,6 +32,8 @@ def initialize_schema() -> None:
                 "kind": "VARCHAR(12) NOT NULL DEFAULT 'expense'",
                 "payment_id": "INTEGER REFERENCES payments(id)",
             },
+            "stock_movements": {"idempotency_key": "VARCHAR(100)", "resulting_qty": "INTEGER"},
+            "products": {"category": "VARCHAR(80) NOT NULL DEFAULT 'Geral'"},
             "cash_shifts": {"difference_reason": "VARCHAR(250)"},
             "order_items": {
                 "voided_by": "INTEGER REFERENCES users(id)",
@@ -53,6 +55,8 @@ def initialize_schema() -> None:
             "CREATE INDEX IF NOT EXISTS ix_cash_expenses_created_at ON cash_expenses (created_at)",
             "CREATE INDEX IF NOT EXISTS ix_cash_shifts_opened_at ON cash_shifts (opened_at)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_open_cash_shift ON cash_shifts (status) WHERE status = 'OPEN'",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_request ON stock_movements (idempotency_key)",
+            "CREATE INDEX IF NOT EXISTS ix_order_items_product ON order_items (product_id)",
             "CREATE INDEX IF NOT EXISTS ix_cash_expenses_payment_id ON cash_expenses (payment_id)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_request ON cash_expenses (idempotency_key)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_open_account_per_table ON accounts (table_id) WHERE status = 'OPEN'",

@@ -22,7 +22,7 @@ provision_cloud_admin(SessionLocal, User, hash_password)
 
 app = FastAPI(
     title="BarFlow API",
-    version="2.1.0",
+    version="3.0.0-rc.1",
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
@@ -62,6 +62,7 @@ def page(page: str):
         "usuarios",
         "login",
         "alterar-senha",
+        "auditoria",
     }:
         raise HTTPException(404)
     return FileResponse(FRONT / (page + ".html"))

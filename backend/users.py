@@ -6,10 +6,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .database import get_db
-from .models import AuthSession, User
+from .models import AuditEvent, AuthSession, Setting, User
 from .schemas import ChangePasswordIn, LoginIn, UserIn
-from .security import admin, auth, hash_password, login_session, verify_password
-from .services import fail
+from .permissions import Permission, permitted
+from .security import require, auth, hash_password, login_session, verify_password
+from .services import audit, fail
 
 router = APIRouter(prefix="/api", tags=["users"])
 
@@ -48,9 +49,12 @@ def login(
 
 
 @router.get("/auth/me")
-def me(user: User = Depends(auth)):
+def me(user: User = Depends(auth), db: Session = Depends(get_db)):
+    demo = db.get(Setting, "synthetic_demo")
     return {
         "username": user.username,
+        "demo": demo is not None and demo.value == "true",
+        "permissions": sorted(permitted(user.role)),
         "role": user.role,
         "must_change_password": user.must_change_password,
     }
@@ -92,7 +96,7 @@ def logout(
 
 
 @router.get("/users")
-def users(user: User = Depends(admin), db: Session = Depends(get_db)):
+def users(user: User = Depends(require(Permission.USERS)), db: Session = Depends(get_db)):
     return [
         {"id": u.id, "username": u.username, "role": u.role, "active": u.active}
         for u in db.query(User).all()
@@ -101,7 +105,7 @@ def users(user: User = Depends(admin), db: Session = Depends(get_db)):
 
 @router.post("/users")
 def create_user(
-    body: UserIn, user: User = Depends(admin), db: Session = Depends(get_db)
+    body: UserIn, user: User = Depends(require(Permission.USERS)), db: Session = Depends(get_db)
 ):
     u = User(
         username=body.username,
@@ -110,8 +114,21 @@ def create_user(
     )
     db.add(u)
     try:
+        db.flush()
+        audit(db, user.id, "user.create", str(u.id), u.role)
         db.commit()
     except IntegrityError:
         db.rollback()
         fail("Usuário já cadastrado.", 409)
     return {"id": u.id, "username": u.username}
+
+@router.get("/audit")
+def audit_history(user: User = Depends(require(Permission.AUDIT)), db: Session = Depends(get_db)):
+    events = db.query(AuditEvent).order_by(AuditEvent.id.desc()).limit(100).all()
+    return [
+        {
+            "id": event.id, "actor_id": event.actor_id, "action": event.action,
+            "subject": event.subject, "details": event.details, "created_at": event.created_at,
+        }
+        for event in events
+    ]

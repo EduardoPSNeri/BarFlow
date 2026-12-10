@@ -33,6 +33,7 @@ class Product(Base):
     __tablename__='products'
     id:Mapped[int]=mapped_column(primary_key=True)
     name:Mapped[str]=mapped_column(String(120),unique=True,nullable=False)
+    category:Mapped[str]=mapped_column(String(80),default='Geral',nullable=False)
     price_cents:Mapped[int]=mapped_column(Integer,nullable=False)
     stock_qty:Mapped[int]=mapped_column(Integer,default=0)
     track_stock:Mapped[bool]=mapped_column(Boolean,default=True)
@@ -106,6 +107,8 @@ class StockMovement(Base):
     __tablename__='stock_movements'
     id:Mapped[int]=mapped_column(primary_key=True)
     product_id:Mapped[int]=mapped_column(ForeignKey('products.id'))
+    idempotency_key:Mapped[str|None]=mapped_column(String(100),nullable=True)
+    resulting_qty:Mapped[int|None]=mapped_column(Integer,nullable=True)
     delta:Mapped[int]=mapped_column(Integer)
     reason:Mapped[str]=mapped_column(String(120))
     account_id:Mapped[int|None]=mapped_column(ForeignKey('accounts.id'),nullable=True)
@@ -127,3 +130,14 @@ class CashExpense(Base):
     created_by:Mapped[int]=mapped_column(ForeignKey('users.id'),nullable=False)
     created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
     __table_args__=(CheckConstraint('amount_cents > 0'),)
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    action: Mapped[str] = mapped_column(String(60))
+    subject: Mapped[str] = mapped_column(String(120))
+    details: Mapped[str] = mapped_column(String)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
