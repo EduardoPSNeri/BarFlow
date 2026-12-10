@@ -8,7 +8,7 @@ echo.
 if not "%RESULTADO%"=="0" (
   echo [ERRO] Instalacao nao concluida. Codigo: %RESULTADO%
 ) else (
-  echo [OK] Instalacao finalizada. Use iniciar_windows.bat para abrir o BarFlow.
+  echo [OK] Instalacao finalizada. Abra BarFlow.exe na pasta da instalacao.
 )
 pause
 exit /b %RESULTADO%

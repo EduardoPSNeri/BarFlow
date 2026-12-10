@@ -28,7 +28,8 @@ def package(destination: Path, wheels: Path, launcher: Path):
     files.extend(
         ROOT / "scripts" / name
         for name in (
-            "instalar_windows.ps1", "desktop.py", "iniciar_barflow.py", "criar_admin.py", "backup.py", "restaurar.py",
+            "BarFlowLauncher.cs", "compilar_windows.ps1", "package_windows.py", "instalar_windows.ps1",
+            "desktop.py", "iniciar_barflow.py", "criar_admin.py", "backup.py", "restaurar.py",
         )
     )
     files.extend((ROOT / "Frontend").glob("*.html"))

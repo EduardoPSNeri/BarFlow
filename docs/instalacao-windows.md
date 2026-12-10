@@ -7,6 +7,8 @@
 3. Guarde a senha provisória mostrada no terminal. Abra `BarFlow.exe` ou o atalho **BarFlow** na Área de Trabalho ou no menu Iniciar. Entre como `admin` e troque a senha.
 4. Use `Backup.bat` para criar uma cópia verificada. Para encerrar o serviço, feche a janela do BarFlow e execute `Parar.bat`. Fechar a janela mantém o serviço local em execução.
 
+`Instalar.bat` exibe o caminho de `BarFlow.exe` ao concluir. Se esse arquivo foi apagado, execute o instalador do pacote atualizado na mesma pasta para recriá-lo com o compilador .NET Framework 4.x x64 do Windows. A reinstalação na mesma conta preserva o banco e os atalhos são atualizados.
+
 O executável abre a interface em modo aplicativo do Edge ou Chrome, com perfil dedicado. O pacote já inclui as dependências Python. A instalação precisa de Python 3.12 x64. Se ele não estiver instalado, o instalador oferece baixar a distribuição oficial. Depois de instalar, o atendimento funciona localmente na porta 8000.
 
 A pasta padrão de dados do pacote é `%LOCALAPPDATA%\BarFlow`. Se já houver um banco em `data\barflow.db` na própria pasta extraída, o pacote usa essa base. Para atualizar uma instalação antiga em outra pasta, preserve a cópia original, faça um backup e defina `BARFLOW_DATA_DIR` com o caminho absoluto da pasta de dados que deseja usar. Configure a variável no ambiente do usuário Windows antes de executar o instalador e reabra o terminal. Dessa forma ela também vale para os atalhos e os scripts de manutenção.

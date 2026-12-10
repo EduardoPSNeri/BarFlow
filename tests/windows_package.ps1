@@ -13,10 +13,13 @@ function Get-BarFlowServer {
     Invoke-RestMethod "$origin/_barflow/desktop" -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 3
 }
 
+$exe = Join-Path $folder 'BarFlow.exe'
+Remove-Item -LiteralPath $exe
 Push-Location $folder
 try {
     $install = cmd /d /c Instalar.bat
     if ($LASTEXITCODE -ne 0) { throw "Falha do instalador: $($install | Select-Object -Last 1)" }
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'A instalação não recriou BarFlow.exe.' }
     $line = $install | Where-Object { $_ -match '^Senha provis.+ria:' } | Select-Object -First 1
     if (-not $line) { throw 'Senha provisória não foi gerada.' }
     $password = ($line -split ':', 2)[1].Trim()
@@ -35,7 +38,6 @@ try {
     $auth = Invoke-RestMethod "$origin/api/auth/login" -WebSession $session -Method Post -ContentType 'application/json' -Body (@{username='admin'; password=$newPassword} | ConvertTo-Json -Compress)
     Invoke-RestMethod "$origin/api/tables" -WebSession $session -Headers @{ 'X-CSRF-Token' = $auth.csrf_token } -Method Post -ContentType 'application/json' -Body '{"number":7}' | Out-Null
 
-    $exe = Join-Path $folder 'BarFlow.exe'
     $shell = New-Object -ComObject WScript.Shell
     foreach ($location in @('Desktop', 'Programs')) {
         $path = Join-Path ($shell.SpecialFolders.Item($location)) 'BarFlow.lnk'
@@ -100,8 +102,9 @@ try {
         throw 'O backup verificado não foi criado.'
     }
 
+    Remove-Item -LiteralPath $exe
     $reinstall = cmd /d /c Instalar.bat
-    if ($LASTEXITCODE -ne 0 -or -not ($reinstall -match 'existente preservado')) {
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe -PathType Leaf) -or -not ($reinstall -match 'existente preservado')) {
         throw 'A reinstalação deveria preservar o administrador.'
     }
     $tables = Invoke-RestMethod "$origin/api/tables" -WebSession $session
