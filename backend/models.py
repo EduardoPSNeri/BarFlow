@@ -54,6 +54,7 @@ class CashShift(Base):
     starting_cash_cents:Mapped[int]=mapped_column(Integer,default=0)
     closing_cash_cents:Mapped[int|None]=mapped_column(Integer,nullable=True)
     status:Mapped[str]=mapped_column(String(12),default='OPEN')
+    difference_reason:Mapped[str|None]=mapped_column(String(250),nullable=True)
 
 class Account(Base):
     __tablename__='accounts'
@@ -80,6 +81,9 @@ class OrderItem(Base):
     idempotency_key:Mapped[str]=mapped_column(String(100),unique=True,nullable=False)
     created_by:Mapped[int]=mapped_column(ForeignKey('users.id'))
     created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+    voided_by:Mapped[int|None]=mapped_column(ForeignKey('users.id'),nullable=True)
+    voided_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    void_reason:Mapped[str|None]=mapped_column(String(250),nullable=True)
     account:Mapped[Account]=relationship(back_populates='items')
     __table_args__=(CheckConstraint('qty > 0'),)
 
@@ -96,6 +100,7 @@ class Payment(Base):
     created_by:Mapped[int]=mapped_column(ForeignKey('users.id'))
     created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
     account:Mapped[Account]=relationship(back_populates='payments')
+    refunds:Mapped[list['CashExpense']]=relationship()
 
 class StockMovement(Base):
     __tablename__='stock_movements'
@@ -117,6 +122,8 @@ class CashExpense(Base):
     method:Mapped[str]=mapped_column(String(12),nullable=False)
     amount_cents:Mapped[int]=mapped_column(Integer,nullable=False)
     idempotency_key:Mapped[str|None]=mapped_column(String(100),nullable=True)
+    kind:Mapped[str]=mapped_column(String(12),default='expense',nullable=False)
+    payment_id:Mapped[int|None]=mapped_column(ForeignKey('payments.id'),nullable=True)
     created_by:Mapped[int]=mapped_column(ForeignKey('users.id'),nullable=False)
     created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
     __table_args__=(CheckConstraint('amount_cents > 0'),)

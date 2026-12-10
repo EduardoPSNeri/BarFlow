@@ -4,7 +4,7 @@ from io import StringIO
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Response
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from .cash import PAYMENT_METHODS, ledger_rows, money_totals
@@ -62,7 +62,7 @@ def sales_totals(db: Session, *conditions) -> tuple[int, int]:
             func.count(func.distinct(Account.id)),
             func.coalesce(func.sum(OrderItem.unit_price_cents * OrderItem.qty), 0),
         )
-        .outerjoin(OrderItem, OrderItem.account_id == Account.id)
+        .outerjoin(OrderItem, and_(OrderItem.account_id == Account.id, OrderItem.voided_at.is_(None)))
         .where(Account.status == "CLOSED", *conditions)
     ).one()
     return count, total
@@ -101,7 +101,7 @@ def report(user: User = Depends(admin), db: Session = Depends(get_db)):
             func.coalesce(func.sum(OrderItem.unit_price_cents * OrderItem.qty), 0),
         )
         .join(Table, Table.id == recent.c.table_id)
-        .outerjoin(OrderItem, OrderItem.account_id == recent.c.id)
+        .outerjoin(OrderItem, and_(OrderItem.account_id == recent.c.id, OrderItem.voided_at.is_(None)))
         .group_by(recent.c.id, recent.c.closed_at, Table.number)
         .order_by(recent.c.id.desc())
     )

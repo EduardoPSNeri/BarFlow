@@ -23,7 +23,7 @@ def test_previous_schema_keeps_records_and_creates_restorable_snapshot(tmp_path)
     subprocess.run(command, check=True, env=env, cwd=root, timeout=20)
 
     with closing(sqlite3.connect(db_path)) as migrated:
-        assert migrated.execute("PRAGMA user_version").fetchone() == (1,)
+        assert migrated.execute("PRAGMA user_version").fetchone() == (2,)
         assert migrated.execute("SELECT id, username, must_change_password FROM users").fetchall() == [
             (42, "legado", 0)
         ]

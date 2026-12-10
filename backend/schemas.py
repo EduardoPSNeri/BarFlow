@@ -52,6 +52,9 @@ class ShiftOpenIn(BaseModel):
 
 class ShiftCloseIn(BaseModel):
     counted_cash_cents: int = Field(ge=0, le=100000000)
+    difference_reason: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=5, max_length=250)
+    ] | None = None
 
 
 class CancelIn(BaseModel):
@@ -80,3 +83,11 @@ class ExpenseIn(BaseModel):
     ]
     method: str = Field(pattern=r"^(dinheiro|pix|cartao)$")
     amount_cents: int = Field(gt=0, le=100000000)
+
+class RefundIn(CancelIn):
+    request_id: str = Field(min_length=8, max_length=100)
+    amount_cents: int = Field(gt=0, le=100000000)
+
+
+class CashAdjustmentIn(RefundIn):
+    kind: Literal["supply", "withdrawal"]

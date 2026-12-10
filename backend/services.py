@@ -53,11 +53,15 @@ def check_replay_account(db: Session, original_id: int, number: int, expected_id
 
 
 def account_total_cents(account: Account) -> int:
-    return sum(item.unit_price_cents * item.qty for item in account.items)
+    return sum(item.unit_price_cents * item.qty for item in account.items if item.voided_at is None)
+
+
+def refunded_cents(payment: Payment) -> int:
+    return sum(refund.amount_cents for refund in payment.refunds)
 
 
 def paid_cents(account: Account) -> int:
-    return sum(payment.applied_cents for payment in account.payments)
+    return sum(payment.applied_cents - refunded_cents(payment) for payment in account.payments)
 
 
 def unpaid_cents(account: Account) -> int:
@@ -73,7 +77,7 @@ def serialize_account(a: Account, number: int) -> dict:
             "price_cents": i.unit_price_cents,
             "qty": i.qty,
         }
-        for i in a.items
+        for i in a.items if i.voided_at is None
     ]
     pays = [
         {
@@ -82,6 +86,7 @@ def serialize_account(a: Account, number: int) -> dict:
             "received_cents": p.received_cents,
             "applied_cents": p.applied_cents,
             "change_cents": p.change_cents,
+            "refunded_cents": refunded_cents(p),
             "created_at": p.created_at.isoformat(),
         }
         for p in a.payments
@@ -93,6 +98,10 @@ def serialize_account(a: Account, number: int) -> dict:
         "table_number": number,
         "status": a.status,
         "items": items,
+        "voided_items": [
+            {"id": i.id, "name": i.product_name, "qty": i.qty, "reason": i.void_reason}
+            for i in a.items if i.voided_at is not None
+        ],
         "payments": pays,
         "total_cents": total,
         "paid_cents": paid,
@@ -196,14 +205,15 @@ def close_account(
     db: Session, number: int, user_id: int, account_id: int | None = None
 ) -> Account:
     a = require_account(db, number, account_id)
-    if not a.items:
+    active_items = [item for item in a.items if item.voided_at is None]
+    if not active_items:
         fail("Não é possível encerrar uma comanda vazia.")
     if unpaid_cents(a) > 0:
         fail("Não é possível encerrar uma comanda com saldo pendente.")
     allow_neg = db.get(Setting, "allow_negative_stock")
     allow_negative = allow_neg and allow_neg.value == "true"
     quantities = Counter()
-    for item in a.items:
+    for item in active_items:
         quantities[item.product_id] += item.qty
     tracked_products = db.query(Product).filter(
         Product.id.in_(quantities), Product.track_stock.is_(True)

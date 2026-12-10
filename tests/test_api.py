@@ -258,3 +258,46 @@ def test_expense_retry_is_atomic_and_survives_shift_close(setup):
     assert req("POST", "/api/cash/close", {"counted_cash_cents": 400}).status_code == 200
     assert req("POST", "/api/cash/expenses", payload).json() == results[0].json()
     assert req("POST", "/api/cash/expenses", {**payload, "amount_cents": 100}).status_code == 409
+
+
+def test_audited_cash_adjustments_refunds_and_item_void(setup):
+    req, client = setup
+    assert req("POST", "/api/cash/open", {"starting_cash_cents": 500}).status_code == 200
+    for kind, amount in [("supply", 500), ("withdrawal", 200)]:
+        body = {"kind": kind, "amount_cents": amount, "reason": "Conferência local", "request_id": "cash-" + kind}
+        event = req("POST", "/api/cash/adjustments", body)
+        assert event.status_code == 201
+        assert req("POST", "/api/cash/adjustments", body).json() == event.json()
+    product_id = req("POST", "/api/products", {
+        "name": "Suco", "price_cents": 600, "stock_qty": 3,
+    }).json()["id"]
+    assert req("POST", "/api/tables/5/open").status_code == 200
+    item = req("POST", "/api/tables/5/items", {
+        "product_id": product_id, "qty": 1, "request_id": "order-refund",
+    }).json()
+    payment = req("POST", "/api/tables/5/payments", {
+        "method": "dinheiro", "received_cents": 1000, "request_id": "payment-refund",
+    }).json()
+    assert payment["change_cents"] == 400
+    refund_url = f"/api/payments/{payment['id']}/refunds"
+    void_url = f"/api/tables/5/items/{item['id']}/void"
+    reason = {"reason": "Pedido devolvido"}
+    assert req("POST", void_url, reason).status_code == 400
+    refund = {**reason, "amount_cents": 600, "request_id": "refund-original"}
+    assert req("POST", refund_url, {**refund, "amount_cents": 601}).status_code == 400
+    reversal = req("POST", refund_url, refund)
+    assert reversal.status_code == 201
+    assert req("POST", refund_url, refund).json() == reversal.json()
+    assert req("POST", refund_url, {**refund, "request_id": "refund-again"}).status_code == 400
+    assert req("POST", void_url, reason).status_code == 200
+    assert client.get("/api/tables/5/account").json()["voided_items"][0]["reason"] == reason["reason"]
+    assert req("POST", "/api/tables/5/cancel", reason).status_code == 200
+    assert client.get("/api/products").json()[0]["stock_qty"] == 3
+    ledger = client.get("/api/cash/ledger").json()
+    assert ledger["expected_cash_cents"] == 800
+    assert ledger["total_receipts_cents"] == ledger["total_refunds_cents"] == 600
+    assert ledger["total_expenses_cents"] == ledger["net_operations_cents"] == 0
+    assert req("POST", "/api/cash/close", {"counted_cash_cents": 799}).status_code == 400
+    result = req("POST", "/api/cash/close", {"counted_cash_cents": 799, "difference_reason": "Diferença de contagem"})
+    assert result.json()["difference_cents"] == -1
+    assert client.get("/api/cash/shifts").json()[0]["difference_reason"] == "Diferença de contagem"
