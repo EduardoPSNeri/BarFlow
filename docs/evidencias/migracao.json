@@ -1,0 +1,1 @@
+{"baseline": "7915a71", "before": {"version": 0, "account": [[1, "CLOSED"]], "payments": 1200, "stock": 10, "integrity": "ok"}, "after": {"version": 4, "account": [[1, "CLOSED"]], "payments": 1200, "stock": 10, "integrity": "ok"}, "backup_matches_before": true}
