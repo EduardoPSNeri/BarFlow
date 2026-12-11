@@ -28,12 +28,15 @@ def package(destination: Path, wheels: Path, launcher: Path):
     files.extend(
         ROOT / "scripts" / name
         for name in (
-            "instalar_windows.ps1", "desktop.py", "iniciar_barflow.py", "criar_admin.py", "backup.py", "restaurar.py",
+            "BarFlowLauncher.cs", "compilar_windows.ps1", "package_windows.py", "instalar_windows.ps1",
+            "desktop.py", "iniciar_barflow.py", "criar_admin.py", "backup.py", "restaurar.py",
         )
     )
     files.extend((ROOT / "Frontend").glob("*.html"))
     files.extend((ROOT / "Frontend/css").glob("*.css"))
-    files.append(ROOT / "Frontend/css/barflow.png")
+    files.extend(ROOT / "Frontend/css" / name for name in (
+        "barflow.png", "barflow-icons.woff", "LICENSE-phosphor.txt",
+    ))
     files.extend((ROOT / "Frontend/js").glob("*.js"))
     destination.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(destination, "w", compression=ZIP_DEFLATED) as archive:

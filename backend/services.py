@@ -18,7 +18,7 @@ from .models import (
     Table,
     now,
 )
-from .schemas import ItemIn, PayIn
+from .schemas import ItemIn, PayIn, TransferIn
 
 
 def fail(msg: str, code: int = 400) -> NoReturn:
@@ -113,21 +113,65 @@ def serialize_account(a: Account, number: int) -> dict:
     }
 
 
-def open_account(db: Session, number: int, user_id: int) -> Account:
-    table = db.query(Table).filter_by(number=number, active=True).first()
-    if not table:
+def open_account(db: Session, number: int, user_id: int, *, register_table: bool = False) -> Account:
+    table = db.query(Table).filter_by(number=number).first()
+    if not register_table and (table is None or not table.active):
         fail("Mesa inexistente ou inativa.", 404)
+    if table is None:
+        table = Table(number=number, active=True)
+        db.add(table)
+        db.flush()
     existing = active_account(db, number)
-    if existing:
+    if existing and table.active:
         return existing
-    a = Account(table_id=table.id, opened_by=user_id)
-    db.add(a)
+    table.active = True
+    account = existing or Account(table_id=table.id, opened_by=user_id)
+    db.add(account)
     db.commit()
-    return a
+    return account
 
 
 def audit(db: Session, user_id: int, action: str, subject: str, details: str) -> None:
     db.add(AuditEvent(actor_id=user_id, action=action, subject=subject, details=details))
+
+
+def transfer_account(db: Session, number: int, account_id: int, body: TransferIn, user_id: int) -> dict:
+    destination_number = body.destination_number
+    if number == destination_number:
+        fail("Informe um número diferente da mesa de origem.")
+
+    subject = str(account_id)
+    details = f"Mesa {number} → Mesa {destination_number}"
+    receipt = {"id": account_id, "table_number": destination_number}
+    previous = db.query(AuditEvent).filter_by(request_id=body.request_id).first()
+    if previous:
+        if (previous.action, previous.subject, previous.details, previous.actor_id) != (
+            "account.transfer", subject, details, user_id,
+        ):
+            fail("Identificador de transferência já usado com outros dados.", 409)
+        return receipt
+
+    account = require_account(db, number, account_id)
+    if active_account(db, destination_number):
+        fail(f"A mesa {destination_number} já tem uma comanda aberta.")
+    destination = db.query(Table).filter_by(number=destination_number).first()
+    if destination is None:
+        destination = Table(number=destination_number, active=True)
+        db.add(destination)
+        db.flush()
+    else:
+        destination.active = True
+
+    account.table_id = destination.id
+    db.add(AuditEvent(
+        actor_id=user_id,
+        action="account.transfer",
+        subject=subject,
+        details=details,
+        request_id=body.request_id,
+    ))
+    db.commit()
+    return receipt
 
 
 def allow_negative_stock(db: Session) -> bool:
@@ -220,6 +264,7 @@ def pay(
     change = data.received_cents - applied if data.method == "dinheiro" else 0
     p = Payment(
         account_id=a.id,
+        table_number=number,
         cash_shift_id=shift.id,
         method=data.method,
         received_cents=data.received_cents,

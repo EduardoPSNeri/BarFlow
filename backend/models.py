@@ -92,6 +92,7 @@ class Payment(Base):
     __tablename__='payments'
     id:Mapped[int]=mapped_column(primary_key=True)
     account_id:Mapped[int]=mapped_column(ForeignKey('accounts.id'),index=True)
+    table_number:Mapped[int|None]=mapped_column(Integer,nullable=True)
     cash_shift_id:Mapped[int]=mapped_column(ForeignKey('cash_shifts.id'))
     method:Mapped[str]=mapped_column(String(12))
     received_cents:Mapped[int]=mapped_column(Integer)
@@ -140,4 +141,5 @@ class AuditEvent(Base):
     action: Mapped[str] = mapped_column(String(60))
     subject: Mapped[str] = mapped_column(String(120))
     details: Mapped[str] = mapped_column(String)
+    request_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

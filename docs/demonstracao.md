@@ -4,7 +4,7 @@ Gere uma base descartável em um destino novo com `python scripts/demo.py --dest
 
 | Tempo | Roteiro |
 |---|---|
-| 0:00–1:30 | Apresente o salão, indicadores e filtros. Mostre uma mesa livre, uma com pagamento parcial e uma quitada. |
+| 0:00–1:30 | Apresente o salão, indicadores e filtros. Mostre uma mesa em atendimento, uma com pagamento parcial e uma quitada. |
 | 1:30–3:30 | Abra uma mesa. Busque um produto, registre dois itens e confira o valor e o histórico. |
 | 3:30–5:30 | Registre parte por Pix e o restante em dinheiro. Mostre o troco e encerre a comanda. |
 | 5:30–7:00 | Compare recebimentos e dinheiro esperado no caixa. Mostre uma sangria e o efeito do movimento. |

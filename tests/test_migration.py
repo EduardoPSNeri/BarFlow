@@ -16,6 +16,12 @@ def test_previous_schema_keeps_records_and_creates_restorable_snapshot(tmp_path)
                 role VARCHAR(20), active BOOLEAN
             );
             INSERT INTO users VALUES (42, 'legado', 'hash-sintetico', 'CAIXA', 1);
+            CREATE TABLE tables (id INTEGER PRIMARY KEY, number INTEGER);
+            CREATE TABLE accounts (id INTEGER PRIMARY KEY, table_id INTEGER, status TEXT, closed_at DATETIME);
+            CREATE TABLE payments (id INTEGER PRIMARY KEY, account_id INTEGER, created_at DATETIME);
+            INSERT INTO tables VALUES (7, 27);
+            INSERT INTO accounts VALUES (30, 7, 'CLOSED', NULL);
+            INSERT INTO payments VALUES (31, 30, NULL);
         """)
     env = {**os.environ, "BARFLOW_DATA_DIR": str(tmp_path)}
     command = [sys.executable, "-c", "from backend.setup import initialize_schema; initialize_schema()"]
@@ -23,10 +29,11 @@ def test_previous_schema_keeps_records_and_creates_restorable_snapshot(tmp_path)
     subprocess.run(command, check=True, env=env, cwd=root, timeout=20)
 
     with closing(sqlite3.connect(db_path)) as migrated:
-        assert migrated.execute("PRAGMA user_version").fetchone() == (4,)
+        assert migrated.execute("PRAGMA user_version").fetchone() == (5,)
         assert migrated.execute("SELECT id, username, must_change_password FROM users").fetchall() == [
             (42, "legado", 0)
         ]
+        assert migrated.execute("SELECT table_number FROM payments").fetchone() == (27,)
         assert migrated.execute("PRAGMA integrity_check").fetchone() == ("ok",)
 
     (snapshot,) = (tmp_path / "backups").glob("pre-v0-*.db")

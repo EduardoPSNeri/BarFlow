@@ -24,3 +24,17 @@ As capturas usam as mesmas mesas e registros sintéticos. No painel antigo, o fl
 [Mesas a 390 px](evidencias/mesas-390.png) · [Tema escuro](evidencias/mesas-escuro.png) · [Pedidos](evidencias/pedidos.png) · [Pagamentos](evidencias/pagamentos.png)
 
 Os extratos com rolagem são regiões nomeadas e podem receber foco de teclado. A triagem automatizada cobriu 360 e 1366 px nos dois temas. [Resultado axe-core](evidencias/acessibilidade.json)
+
+
+## Salão e visão financeira
+
+A navegação, os atalhos e as ações principais usam um subconjunto local do Phosphor Icons 2.1.1. O arquivo WOFF e a licença MIT acompanham o pacote Windows. Rótulos permanecem visíveis nas ações operacionais. O menu recolhe em telas menores e os filtros de mesa podem ser expandidos conforme necessário.
+
+A visão financeira compara o último dia selecionado com o dia anterior. Quando a data final for hoje, usa o mesmo horário de corte nos dois dias. As barras mostram vendas encerradas e recebimentos por forma, com valores textuais.
+
+Capturas atuais com dados sintéticos:
+
+- [Painel de mesas em 1366 px](evidencias/salao/mesas-1366.png) e [390 px](evidencias/salao/mesas-390.png).
+- [Visão financeira em 1366 px](evidencias/salao/relatorios-1366.png) e [390 px no tema escuro](evidencias/salao/relatorios-390.png).
+
+O fluxo Playwright confirmou abertura, cancelamento, reabertura, fechamento e a consulta ao painel financeiro. Foram 56 verificações de largura em oito telas, sem requisições externas durante o teste. O axe-core passou por 32 verificações a 360 e 1366 px, nos temas claro e escuro, sem violações nas regras exercitadas. [Playwright](evidencias/salao/barflow-salao-playwright.json) · [axe-core](evidencias/salao/barflow-salao-axe.json)

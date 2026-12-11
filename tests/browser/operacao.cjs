@@ -37,7 +37,7 @@ async function main() {
     args: ['--no-sandbox']
   });
   try {
-    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 }, locale: 'pt-BR' });
     const browserErrors = [];
     page.on('pageerror', error => browserErrors.push(String(error)));
     const allowed = new Set([url, preview, before].filter(Boolean));
@@ -62,6 +62,10 @@ async function main() {
         ['pedidos.html?mesa=4', '#product-catalog button'],
         ['pagamentos.html?mesa=4', '#payment-list tr'],
         ['caixa.html', '#cash-adjustment-form'],
+        ['estoque.html', '#product-list tr'],
+        ['relatorios.html', '#daily-comparison .daily-card'],
+        ['usuarios.html', '#user-list tr'],
+        ['auditoria.html', '#diagnostic'],
       ]) {
         await page.goto((preview || url) + '/' + route);
         await page.locator(ready).first().waitFor();
@@ -81,12 +85,29 @@ async function main() {
     await page.getByRole('button', { name: 'Tema claro' }).click();
 
     if (preview && preview !== url) await login(page, url);
+    const inactive = page.locator('[data-table="1"]');
+    assert.equal(await inactive.count(), 0);
+    assert.equal(await page.getByText('Ocultar mesa', {exact: true}).count(), 0);
+    const openForm = page.locator('#open-table-form');
+    async function openTable() {
+      await page.locator('#open-table-number').fill('1');
+      const opened = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/tables/open'));
+      await openForm.getByRole('button', {name: 'Abrir mesa', exact: true}).click();
+      const response = await opened;
+      assert.equal(response.status(), 200);
+      const account = await response.json();
+      await inactive.waitFor();
+      return account;
+    }
+    const first = await openTable();
+    await inactive.getByRole('button', {name: 'Cancelar comanda'}).click();
+    await page.locator('#cancel-account-reason').fill('Teste de cancelamento');
+    await page.getByRole('button', {name: 'Confirmar cancelamento'}).click();
+    await inactive.waitFor({state: 'detached'});
+
     const navigationStart = performance.now();
-    await page.locator('#table-search').fill('01');
-    assert.equal(await page.locator('.tablecard').count(), 1);
-    const opened = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/tables/1/open'));
-    await page.locator('[data-table="1"]').getByRole('button', { name: 'Abrir mesa', exact: true }).click();
-    assert.equal((await opened).status(), 200);
+    assert.notEqual((await openTable()).id, first.id);
+    await inactive.getByRole('link', {name: 'Pedidos', exact: true}).click();
     await page.locator('#product-catalog button').first().waitFor();
     const navigationMs = performance.now() - navigationStart;
 
@@ -123,12 +144,41 @@ async function main() {
     assert.ok(payments[0].applied_cents > 0);
     assert.ok(payments[1].change_cents > 0);
     if (folder) await page.screenshot({ path: path.join(folder, 'pagamentos.png') });
+    await page.goto(url + '/index.html');
+    await inactive.getByRole('button', {name: 'Transferir mesa'}).click();
+    const transfer = page.locator('#transfer-dialog');
+    await transfer.locator('#transfer-destination').fill('4');
+    await transfer.getByRole('button', {name: 'Confirmar transferência'}).click();
+    await transfer.getByRole('alert').filter({hasText: 'já tem uma comanda aberta'}).waitFor();
+    await transfer.locator('#transfer-destination').fill('19');
+    await transfer.getByRole('button', {name: 'Confirmar transferência'}).click();
+    const moved = page.locator('[data-table="19"]');
+    await moved.waitFor();
+    await inactive.waitFor({state: 'detached'});
+    await moved.getByRole('link', {name: 'Pagamento', exact: true}).click();
+    await page.locator('#payment-list tr').nth(1).waitFor();
+    assert.equal(await page.locator('#payment-list tr').count(), 2);
+
     page.once('dialog', dialog => dialog.accept());
     const closed = page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes('/close?'));
     await page.locator('#closebutton').click();
     assert.equal((await closed).status(), 200);
     await page.waitForURL('**/index.html');
-    await page.locator('[data-table="1"][data-state="available"]').waitFor();
+    await page.locator('[data-table="15"]').waitFor();
+    assert.equal(await inactive.count(), 0);
+    assert.equal(await moved.count(), 0);
+    await page.goto(url + '/relatorios.html');
+    await page.locator('#daily-comparison .daily-card').first().waitFor();
+    assert.equal(await page.locator('#daily-comparison .daily-card').count(), 5);
+    await page.getByRole('button', {name: 'Hoje', exact: true}).click();
+    await page.locator('#report-export').waitFor({state: 'visible'});
+    assert.equal(await page.getByRole('button', {name: 'Hoje', exact: true}).getAttribute('aria-pressed'), 'true');
+    if (folder) {
+      await page.screenshot({path: path.join(folder, 'relatorios-1366.png'), fullPage: true});
+      await page.setViewportSize({width: 390, height: 844});
+      await page.getByRole('button', {name: 'Tema escuro'}).click();
+      await page.screenshot({path: path.join(folder, 'relatorios-390.png'), fullPage: true});
+    }
     assert.deepEqual(browserErrors, []);
     assert.deepEqual(external, []);
     console.log(JSON.stringify({ screens, navigationMs: Math.round(navigationMs), orderDurations, requestsOutsideLocal: external.length }));

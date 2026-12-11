@@ -12,11 +12,11 @@ No Windows, o pacote **BarFlow-Windows-x64** inclui `Instalar.bat`, `BarFlow.exe
 python -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements-dev.txt
-python scripts/criar_admin.py
+python scripts/criar_admin.py --interativo
 python -m uvicorn backend.main:app --host 127.0.0.1 --port 3000
 ```
 
-Abra `http://127.0.0.1:3000/`. O script mostra a senha provisória exclusiva uma vez. Entre como `admin` e defina uma senha de 12 a 128 caracteres. A variável `BARFLOW_DATA_DIR` permite escolher a pasta local. O padrão é `data/` na raiz.
+Abra `http://127.0.0.1:3000/`. Entre com o usuário e a senha de 6 a 128 caracteres definidos no cadastro inicial. A variável `BARFLOW_DATA_DIR` permite escolher a pasta local. O padrão é `data/` na raiz.
 
 ## Operação e suporte
 

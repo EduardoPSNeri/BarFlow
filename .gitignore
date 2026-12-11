@@ -11,3 +11,5 @@ __pycache__/
 *.sqlite3
 backup_codigo_pre_v2_1/
 backup_deploy_academico/
+
+/BarFlow.exe

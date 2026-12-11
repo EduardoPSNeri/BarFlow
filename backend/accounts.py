@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .database import get_db
 from .models import Account, OrderItem, Payment, Table, User, now
-from .schemas import CancelIn, ItemIn, PayIn, TableIn
+from .schemas import CancelIn, ItemIn, PayIn, TableIn, TransferIn
 from .permissions import Permission
 from .security import require
 from .services import (
@@ -20,6 +20,7 @@ from .services import (
     paid_cents,
     require_account,
     serialize_account,
+    transfer_account,
 )
 
 router = APIRouter(prefix="/api", tags=["accounts"])
@@ -27,7 +28,11 @@ ExpectedAccount = Annotated[int | None, Query(gt=0)]
 
 
 @router.get("/tables")
-def tables(user: User = Depends(require(Permission.TABLES)), db: Session = Depends(get_db)):
+def tables(
+    open_only: bool = False,
+    user: User = Depends(require(Permission.TABLES)),
+    db: Session = Depends(get_db),
+):
     query = (
         select(Table, Account)
         .outerjoin(
@@ -36,6 +41,8 @@ def tables(user: User = Depends(require(Permission.TABLES)), db: Session = Depen
         .options(selectinload(Account.items), selectinload(Account.payments).selectinload(Payment.refunds))
         .order_by(Table.number)
     )
+    if open_only:
+        query = query.where(Account.id.is_not(None))
     return [
         {
             "number": table.number,
@@ -44,6 +51,16 @@ def tables(user: User = Depends(require(Permission.TABLES)), db: Session = Depen
         }
         for table, account in db.execute(query)
     ]
+
+
+@router.post("/tables/open")
+def register_and_open_table(
+    body: TableIn,
+    user: User = Depends(require(Permission.SERVICE)),
+    db: Session = Depends(get_db),
+):
+    account = open_account(db, body.number, user.id, register_table=True)
+    return serialize_account(account, body.number)
 
 
 @router.post("/tables/{number}/open")
@@ -82,6 +99,17 @@ def payment(
         "applied_cents": p.applied_cents,
         "change_cents": p.change_cents,
     }
+
+
+@router.post("/tables/{number}/transfer")
+def transfer(
+    number: int,
+    body: TransferIn,
+    account_id: Annotated[int, Query(gt=0)],
+    user: User = Depends(require(Permission.SERVICE)),
+    db: Session = Depends(get_db),
+):
+    return transfer_account(db, number, account_id, body, user.id)
 
 
 @router.post("/tables/{number}/close")

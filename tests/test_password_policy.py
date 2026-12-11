@@ -1,12 +1,12 @@
-"""Regressão da política de senhas 12–128 caracteres."""
+"""Limites de senha para cadastro e troca."""
 from pydantic import ValidationError
 import pytest
 from backend.schemas import ChangePasswordIn, UserIn
 
 def test_password_change_length_boundaries():
-    for value in ('x'*12, 'x'*128):
+    for value in ('x'*6, 'x'*128):
         assert ChangePasswordIn(current_password='admin', new_password=value).new_password == value
-    for value in ('x'*11, 'x'*129):
+    for value in ('x'*5, 'x'*129):
         with pytest.raises(ValidationError):
             ChangePasswordIn(current_password='admin', new_password=value)
 

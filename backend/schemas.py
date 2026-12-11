@@ -10,7 +10,7 @@ class LoginIn(BaseModel):
 
 class ChangePasswordIn(BaseModel):
     current_password: str = Field(min_length=1, max_length=1024)
-    new_password: str = Field(min_length=12, max_length=128)
+    new_password: str = Field(min_length=6, max_length=128)
 
 
 class ItemIn(BaseModel):
@@ -70,14 +70,24 @@ class CancelIn(BaseModel):
     ]
 
 
+Username = Annotated[
+    str, StringConstraints(min_length=3, max_length=60, pattern=r"^[a-zA-Z0-9._-]+$")
+]
+
+
 class UserIn(BaseModel):
-    username: str = Field(min_length=3, max_length=60, pattern=r"^[a-zA-Z0-9._-]+$")
+    username: Username
     password: str = Field(min_length=12, max_length=128)
     role: Literal["ADMINISTRADOR", "GERENTE", "CAIXA", "GARCOM", "ESTOQUISTA", "VISUALIZADOR"]
 
 
 class TableIn(BaseModel):
     number: int = Field(ge=1, le=9999)
+
+
+class TransferIn(BaseModel):
+    destination_number: int = Field(ge=1, le=9999)
+    request_id: str = Field(min_length=8, max_length=100)
 
 
 class ExpenseIn(BaseModel):

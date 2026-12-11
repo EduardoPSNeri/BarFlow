@@ -1,0 +1,49 @@
+/* Phosphor Icons 2.1.1, MIT. See LICENSE-phosphor.txt. */
+@font-face {
+  font-family: "BarFlow Icons";
+  src: url(barflow-icons.woff) format("woff");
+  font-display: block;
+}
+.ui-icon {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  inline-size: 1em;
+  font: normal 1em/1 "BarFlow Icons";
+}
+.ico-arrow-counter-clockwise::before { content: "\e038"; }
+.ico-arrow-down::before { content: "\e03e"; }
+.ico-arrow-left::before { content: "\e058"; }
+.ico-arrow-up::before { content: "\e08e"; }
+.ico-arrow-up-right::before { content: "\e092"; }
+.ico-arrows-left-right::before { content: "\e0a0"; }
+.ico-cash-register::before { content: "\ed80"; }
+.ico-chart-bar::before { content: "\e150"; }
+.ico-check-circle::before { content: "\e184"; }
+.ico-clock::before { content: "\e19a"; }
+.ico-clock-counter-clockwise::before { content: "\e1a0"; }
+.ico-credit-card::before { content: "\e1d2"; }
+.ico-download-simple::before { content: "\e20c"; }
+.ico-funnel::before { content: "\e266"; }
+.ico-gear::before { content: "\e270"; }
+.ico-key::before { content: "\e2d6"; }
+.ico-list::before { content: "\e2f0"; }
+.ico-lock-key::before { content: "\e2fe"; }
+.ico-moon::before { content: "\e330"; }
+.ico-package::before { content: "\e390"; }
+.ico-pencil-simple::before { content: "\e3b4"; }
+.ico-plus::before { content: "\e3d4"; }
+.ico-ranking::before { content: "\ed62"; }
+.ico-receipt::before { content: "\e3ec"; }
+.ico-shield-check::before { content: "\e40c"; }
+.ico-sidebar-simple::before { content: "\ec24"; }
+.ico-sign-in::before { content: "\e428"; }
+.ico-sign-out::before { content: "\e42a"; }
+.ico-squares-four::before { content: "\e464"; }
+.ico-sun::before { content: "\e472"; }
+.ico-tag::before { content: "\e478"; }
+.ico-trend-up::before { content: "\e4ae"; }
+.ico-user-plus::before { content: "\e4d0"; }
+.ico-users::before { content: "\e4d6"; }
+.ico-wallet::before { content: "\e68a"; }
+.ico-x-circle::before { content: "\e4f8"; }

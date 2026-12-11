@@ -118,20 +118,31 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Bibliotecas nao foram importadas corretamente.' }
     Write-Host 'Dependencias essenciais OK' -ForegroundColor Green
 
+    $launcher = Join-Path $root 'BarFlow.exe'
+    if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
+        Write-Host 'Gerando BarFlow.exe na pasta da instalacao...'
+        $icon = Join-Path $root '.venv\BarFlow.ico'
+        & $venvPython -m scripts.package_windows icon $icon
+        if ($LASTEXITCODE -ne 0) { throw 'Falha ao gerar o icone do BarFlow.' }
+        & (Join-Path $PSScriptRoot 'compilar_windows.ps1') -IconPath $icon -OutputPath $launcher
+    }
+
     if ($PacoteDesktop) {
         Write-Host 'Configurando o BarFlow Desktop e seus atalhos...'
         & $venvPython -m scripts.desktop install
         if ($LASTEXITCODE -ne 0) { throw 'Configuracao do BarFlow Desktop falhou.' }
-        Write-Host 'Instalacao concluida. Use BarFlow.exe ou o atalho BarFlow.' -ForegroundColor Green
+        if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) { throw 'BarFlow.exe desapareceu durante a instalacao.' }
+        Write-Host "Instalacao concluida. Executavel: $launcher" -ForegroundColor Green
         exit 0
     }
 
-    Write-Host 'Configurando acesso inicial do administrador (senha provisoria exclusiva):'
+    Write-Host 'Configurando o acesso do administrador:'
     & $venvPython (Join-Path $root 'scripts\criar_admin.py')
     if ($LASTEXITCODE -ne 0) { throw 'Configuracao do administrador falhou.' }
 
     Write-Host ''
-    Write-Host 'Instalacao concluida! Execute iniciar_windows.bat.' -ForegroundColor Green
+    if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) { throw 'BarFlow.exe desapareceu durante a instalacao.' }
+    Write-Host "Instalacao concluida. Executavel: $launcher" -ForegroundColor Green
     exit 0
 } catch {
     Write-Host "FALHA: $($_.Exception.Message)" -ForegroundColor Red

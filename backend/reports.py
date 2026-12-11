@@ -1,9 +1,10 @@
 import csv
 from datetime import date, datetime, time, timedelta, timezone
 from io import StringIO
+from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
@@ -135,6 +136,54 @@ def period_movements(db: Session, bounds: tuple[datetime, datetime]):
         select(CashExpense).where(*within_period(CashExpense.created_at, bounds))
     ).all()
     return payments, expenses
+
+
+def daily_metrics(db: Session, day: date, bounds: tuple[datetime, datetime]) -> dict:
+    closed, sales = sales_totals(db, *within_period(Account.closed_at, bounds))
+    payments, expenses = period_movements(db, bounds)
+    totals = money_totals(payments, expenses)
+    return {
+        "date": day.isoformat(),
+        "sales_cents": sales,
+        "closed_accounts": closed,
+        "receipts_cents": totals["total_receipts_cents"],
+        "expenses_cents": totals["total_expenses_cents"],
+        "average_ticket_cents": (sales + closed // 2) // closed if closed else 0,
+    }
+
+
+@router.get("/reports/daily")
+def daily_report(
+    requested_day: Annotated[str | None, Query(alias="date")] = None,
+    user: User = Depends(require(Permission.REPORTS)),
+    db: Session = Depends(get_db),
+):
+    local_now = now().astimezone(TZ)
+    day, _ = report_dates(requested_day or local_now.date().isoformat(), None)
+    if not date.min + timedelta(days=6) <= day <= local_now.date():
+        fail("Selecione uma data de referência válida até hoje.")
+    previous = day - timedelta(days=1)
+    current_bounds = utc_bounds(day, day)
+    previous_bounds = utc_bounds(previous, previous)
+    same_hour = day == local_now.date()
+    if same_hour:
+        previous_cutoff = datetime.combine(previous, local_now.time(), TZ)
+        current_bounds = (current_bounds[0], local_now.astimezone(timezone.utc).replace(tzinfo=None))
+        previous_bounds = (previous_bounds[0], previous_cutoff.astimezone(timezone.utc).replace(tzinfo=None))
+
+    current = daily_metrics(db, day, current_bounds)
+    history = []
+    for offset in range(6, 0, -1):
+        historical_day = day - timedelta(days=offset)
+        count, sales = sales_totals(db, *within_period(Account.closed_at, utc_bounds(historical_day, historical_day)))
+        history.append({"date": historical_day.isoformat(), "sales_cents": sales, "closed_accounts": count})
+    history.append({key: current[key] for key in ("date", "sales_cents", "closed_accounts")})
+    return {
+        "current": current,
+        "previous": daily_metrics(db, previous, previous_bounds),
+        "cutoff_local": local_now.strftime("%H:%M") if same_hour else None,
+        "sales_history": history,
+    }
 
 
 @router.get("/reports/finance")

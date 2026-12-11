@@ -58,6 +58,7 @@ jobs:
         run: |
           node --check Frontend/js/app.js
           node --check Frontend/js/workspace.js
+          node --check Frontend/js/reports.js
 
   windows-smoke:
     name: Instalação de código-fonte no Windows
@@ -72,12 +73,18 @@ jobs:
         run: |
           python -m pip download --only-binary=:all: -r requirements.txt -d wheelhouse
       - name: Instalar com pacotes locais e validar SQLite
-        shell: powershell
+        shell: pwsh
         run: |
           $env:BARFLOW_DATA_DIR = Join-Path $env:RUNNER_TEMP 'barflow-windows-smoke'
           $env:PIP_NO_INDEX = '1'
-          & .\scripts\instalar_windows.ps1 *> $null
+          $env:BARFLOW_NO_PAUSE = '1'
+          $password = [Guid]::NewGuid().ToString()
+          $install = @('admin-ci', $password, $password) | cmd /d /c instalar_windows.bat
           if ($LASTEXITCODE -ne 0) { throw "O instalador retornou erro." }
+          if (-not (($install -join "`n").Contains("Administrador cadastrado: admin-ci"))) {
+              throw "O cadastro do administrador não foi concluído."
+          }
+          if (-not (Test-Path -LiteralPath BarFlow.exe -PathType Leaf)) { throw "Executável ausente." }
           @'
           from backend.main import app
           from backend.database import engine
