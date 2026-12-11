@@ -137,7 +137,7 @@ try {
     }
 
     Write-Host 'Configurando o acesso do administrador:'
-    & $venvPython (Join-Path $root 'scripts\criar_admin.py') --interativo
+    & $venvPython (Join-Path $root 'scripts\criar_admin.py')
     if ($LASTEXITCODE -ne 0) { throw 'Configuracao do administrador falhou.' }
 
     Write-Host ''

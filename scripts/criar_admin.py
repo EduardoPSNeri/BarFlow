@@ -1,7 +1,6 @@
-"""Configura o primeiro administrador ou substitui a antiga senha padrão."""
+"""Cadastra o primeiro administrador ou redefine sua senha durante a instalação."""
 
 import argparse
-import secrets
 import sys
 from getpass import getpass
 from pathlib import Path
@@ -15,15 +14,6 @@ from backend.schemas import UserIn
 from backend.security import hash_password, verify_password
 from backend.setup import initialize_schema
 
-PRESERVED = "Administrador existente preservado. Nenhuma senha foi alterada."
-
-
-def admin_state(db):
-    administrator = db.query(User).filter_by(username="admin", role="ADMINISTRADOR").first()
-    if administrator and verify_password(administrator.password_hash, "admin"):
-        return administrator, True
-    return db.query(User).filter_by(role="ADMINISTRADOR").first(), False
-
 
 def read_password(prompt):
     if sys.stdin.isatty():
@@ -32,68 +22,96 @@ def read_password(prompt):
     return input(prompt)
 
 
-def prompt_credentials(legacy_username=None):
+def select_admin(administrators):
+    if len(administrators) == 1:
+        return administrators[0]
+    print("Administradores disponíveis: " + ", ".join(user.username for user in administrators))
     while True:
-        username = legacy_username or input("Nome de usuário do administrador: ").strip()
-        password = read_password("Senha do administrador (12 a 128 caracteres): ")
-        confirmation = read_password("Confirme a senha: ")
+        username = input("Usuário administrador para redefinir a senha: ").strip()
+        for user in administrators:
+            if user.username == username:
+                return user
+        print("Escolha um dos administradores listados.")
+
+
+def prompt_password(previous_hash=None):
+    while True:
+        password = read_password("Nova senha do administrador (12 a 128 caracteres): ")
+        confirmation = read_password("Confirme a nova senha: ")
         if password != confirmation:
             print("As senhas não coincidem. Tente novamente.")
-            continue
-        if not password.strip():
-            print("Escolha uma senha com caracteres além de espaços.")
-            continue
+        elif not 12 <= len(password) <= 128 or not password.strip():
+            print("Use de 12 a 128 caracteres, incluindo pelo menos um caractere além de espaços.")
+        elif previous_hash and verify_password(previous_hash, password):
+            print("Escolha uma senha diferente da atual.")
+        else:
+            return password
+
+
+def prompt_new_admin():
+    while True:
+        username = input("Nome de usuário do administrador: ").strip()
         try:
-            return UserIn(username=username, password=password, role="ADMINISTRADOR")
+            return UserIn(username=username, password=prompt_password(), role="ADMINISTRADOR")
         except ValidationError:
-            print("Use um usuário de 3 a 60 caracteres (letras, números, ponto, hífen ou sublinhado) e uma senha de 12 a 128 caracteres.")
+            print("Use um usuário de 3 a 60 caracteres: letras, números, ponto, hífen ou sublinhado.")
 
 
-def main(interactive=False):
+def main():
     initialize_schema()
-    credentials = None
-    if interactive:
-        with SessionLocal() as db:
-            administrator, legacy = admin_state(db)
-            if administrator and not legacy:
-                print(PRESERVED)
-                return
-            legacy_username = administrator.username if legacy else None
-        try:
-            credentials = prompt_credentials(legacy_username)
-        except (EOFError, KeyboardInterrupt):
-            sys.exit("Cadastro cancelado. Execute o instalador novamente para configurar o administrador.")
+    with SessionLocal() as db:
+        administrators = (
+            db.query(User.id, User.username, User.password_hash)
+            .filter_by(role="ADMINISTRADOR", active=True)
+            .order_by(User.username)
+            .all()
+        )
 
+    try:
+        selected = select_admin(administrators) if administrators else None
+        if selected:
+            username = selected.username
+            print(f"Defina uma nova senha para o administrador {username}.")
+            password = prompt_password(selected.password_hash)
+        else:
+            credentials = prompt_new_admin()
+            username, password = credentials.username, credentials.password
+    except (EOFError, KeyboardInterrupt):
+        sys.exit("Configuração cancelada. Execute o instalador novamente para definir a senha.")
+
+    password_hash = hash_password(password)
     with SessionLocal.begin() as db:
         db.connection().exec_driver_sql("BEGIN IMMEDIATE")
-        administrator, legacy = admin_state(db)
-        if administrator and not legacy:
-            print(PRESERVED)
-            return
-        if credentials and legacy and credentials.username != administrator.username:
-            sys.exit("A conta administrativa mudou. Execute novamente o instalador.")
-        username = credentials.username if credentials else "admin"
-        if not legacy:
+        if selected:
+            administrator = db.get(User, selected.id)
+            if (
+                not administrator
+                or not administrator.active
+                or administrator.role != "ADMINISTRADOR"
+                or administrator.username != username
+                or administrator.password_hash != selected.password_hash
+            ):
+                sys.exit("A conta administrativa mudou durante a instalação. Execute o instalador novamente.")
+            db.query(AuthSession).filter_by(user_id=administrator.id, revoked=False).update({"revoked": True})
+        else:
+            if db.query(User).filter_by(role="ADMINISTRADOR", active=True).first():
+                sys.exit("Um administrador foi criado durante a instalação. Execute o instalador novamente.")
             if db.query(User).filter_by(username=username).first():
                 sys.exit("Nome de usuário em uso. Execute novamente o instalador e escolha outro nome.")
             administrator = User(username=username, role="ADMINISTRADOR")
             db.add(administrator)
-        else:
-            db.query(AuthSession).filter_by(user_id=administrator.id).update({"revoked": True})
+        administrator.password_hash = password_hash
+        administrator.must_change_password = False
 
-        password = credentials.password if credentials else secrets.token_urlsafe(18)
-        administrator.password_hash = hash_password(password)
-        administrator.must_change_password = not interactive
-
-    if interactive:
-        print(f"Administrador cadastrado: {username}")
+    if selected:
+        print(f"Senha atualizada para o administrador: {username}")
     else:
-        print("Usuário: admin")
-        print("Senha provisória: " + password)
-        print("A TROCA DE SENHA É OBRIGATÓRIA NO PRIMEIRO ACESSO.")
+        print(f"Administrador cadastrado: {username}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--interativo", action="store_true", help="Solicita usuário e senha no terminal.")
-    main(interactive=parser.parse_args().interativo)
+    # Compatibilidade com as instruções de instalação anteriores.
+    parser.add_argument("--interativo", action="store_true", help=argparse.SUPPRESS)
+    parser.parse_args()
+    main()

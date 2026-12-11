@@ -7,7 +7,7 @@
 3. Na primeira instalação, escolha o nome de usuário e confirme a senha de 12 a 128 caracteres. Os caracteres da senha ficam ocultos no terminal. Abra `BarFlow.exe` ou o atalho **BarFlow** e entre com a conta que você cadastrou.
 4. Use `Backup.bat` para criar uma cópia verificada. Para encerrar o serviço, feche a janela do BarFlow e execute `Parar.bat`. Fechar a janela mantém o serviço local em execução.
 
-`Instalar.bat` exibe o caminho de `BarFlow.exe` ao concluir. Se esse arquivo foi apagado, execute o instalador do pacote atualizado na mesma pasta para recriá-lo com o compilador .NET Framework 4.x x64 do Windows. A reinstalação na mesma conta preserva o banco e os atalhos são atualizados.
+`Instalar.bat` exibe o caminho de `BarFlow.exe` ao concluir. Se esse arquivo foi apagado, execute o instalador do pacote atualizado na mesma pasta para recriá-lo com o compilador .NET Framework 4.x x64 do Windows. Em cada reinstalação, digite e confirme uma senha nova para o administrador existente. Se houver mais de um administrador ativo, escolha a conta a atualizar. O banco é preservado, as sessões dessa conta são encerradas e os atalhos são atualizados.
 
 O executável abre a interface em modo aplicativo do Edge ou Chrome, com perfil dedicado. O pacote já inclui as dependências Python. A instalação precisa de Python 3.12 x64. Se ele não estiver instalado, o instalador oferece baixar a distribuição oficial. Depois de instalar, o atendimento funciona localmente na porta 8000.
 
@@ -17,7 +17,7 @@ Antes de atualizar, faça um backup e pare a versão anterior. Em uma instalaç�
 
 ## Instalação a partir do código-fonte
 
-O instalador por código-fonte é destinado a Windows x64 com Python 3.12 e Microsoft Edge ou Google Chrome. Execute `instalar_windows.bat` e acompanhe a configuração. Na primeira instalação, cadastre o administrador no terminal. Ao final, abra `BarFlow.exe` e use as credenciais que você definiu.
+O instalador por código-fonte é destinado a Windows x64 com Python 3.12 e Microsoft Edge ou Google Chrome. Execute `instalar_windows.bat` e acompanhe a configuração. Cadastre o administrador no primeiro uso. Nas reinstalações, informe e confirme uma senha nova para a conta administrativa. Ao final, abra `BarFlow.exe` e use as credenciais que você definiu.
 
 Se o Python não estiver disponível, o script oferece o instalador oficial 3.12.10 e valida sua assinatura. Para instalação desconectada, instale previamente o Python de origem verificada e coloque as rodas de dependências numa pasta `wheelhouse` junto de `requirements.txt`. Em uma máquina online com Python 3.12, prepare:
 
