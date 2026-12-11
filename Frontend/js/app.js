@@ -555,18 +555,49 @@ async function users(){let users=await api('/users');for(const u of users)tableR
   $('user-form').onsubmit=async e=>{e.preventDefault();try{await api('/users','POST',{username:$('new-username').value,password:$('new-password').value,role:$('new-role').value});location.reload();}catch(err){notify(err.message,'warn');}};
 }
 async function login(){const form=$('login-form');form.onsubmit=async e=>{e.preventDefault();try{let data=await api('/auth/login','POST',{username:$('username').value,password:$('password').value});sessionStorage.setItem('barflow-csrf',data.csrf_token);location.replace(data.user.must_change_password?'alterar-senha.html':'index.html');}catch(err){notify(err.message,'warn');}};}
-async function passwordChange(){
-  const form=$('password-change-form');
-  const profile=await api('/auth/me');
-  $('password-change-hint').textContent=profile.must_change_password?'Troca obrigatória: defina uma senha de entre 12 e 128 caracteres.':'Para atualizar sua senha, informe a atual e escolha uma nova senha de entre 12 e 128 caracteres.';
-  form.onsubmit=async e=>{e.preventDefault();try{
-    const next=$('new-password').value;
-    if(next!==$('confirm-password').value)throw Error('As senhas novas não coincidem.');
-    await api('/auth/change-password','POST',{current_password:$('current-password').value,new_password:next});
-    sessionStorage.removeItem('barflow-csrf');
-    alert('Senha alterada com sucesso. Faça login com sua nova senha.');
-    location.replace('login.html');
-  }catch(error){notify('⚠ '+error.message,'warn');}};
+async function passwordChange() {
+  const form = $('password-change-form');
+  const exit = $('password-change-exit');
+  const profile = await api('/auth/me');
+
+  if (profile.must_change_password) {
+    $('password-change-hint').textContent = 'Troca obrigatória. Defina uma nova senha de 6 a 128 caracteres.';
+    $('current-password-label').textContent = 'Senha provisória atual';
+    exit.onclick = async event => {
+      event.preventDefault();
+      await api('/auth/logout', 'POST').catch(() => {});
+      sessionStorage.removeItem('barflow-csrf');
+      location.replace('login.html');
+    };
+  } else {
+    exit.href = 'index.html';
+    exit.lastElementChild.textContent = 'Voltar ao painel';
+  }
+
+  const submit = form.querySelector('button');
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    const next = $('new-password').value;
+    if (next !== $('confirm-password').value) {
+      notify('As senhas novas não coincidem.', 'warn');
+      return;
+    }
+    submit.disabled = true;
+    try {
+      await api('/auth/change-password', 'POST', {
+        current_password: $('current-password').value,
+        new_password: next,
+      });
+      sessionStorage.removeItem('barflow-csrf');
+      alert('Senha alterada com sucesso. Faça login com sua nova senha.');
+      location.replace('login.html');
+    } catch (error) {
+      notify(error.message, 'warn');
+    } finally {
+      submit.disabled = false;
+    }
+  };
 }
 async function auditHistory() {
   const [events, diagnostic] = await Promise.all([api('/audit'), api('/diagnostics')]);

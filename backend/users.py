@@ -71,7 +71,7 @@ def change_password(
         or body.new_password.lower() == "admin"
     ):
         raise HTTPException(
-            400, "Escolha uma senha nova e diferente da senha provisória."
+            400, "Escolha uma senha nova e diferente da atual."
         )
     user.password_hash = hash_password(body.new_password)
     user.must_change_password = False

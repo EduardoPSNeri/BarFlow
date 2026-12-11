@@ -1,4 +1,4 @@
-"""Cadastra o primeiro administrador ou redefine sua senha durante a instalação."""
+"""Cadastra o primeiro administrador ou redefine sua senha quando solicitado."""
 
 import argparse
 import os
@@ -89,7 +89,7 @@ def prompt_username():
             print("Use um usuário de 3 a 60 caracteres: letras, números, ponto, hífen ou sublinhado.")
 
 
-def main():
+def main(*, reset_existing=False):
     initialize_schema()
     with SessionLocal() as db:
         administrators = (
@@ -98,6 +98,12 @@ def main():
             .order_by(User.username)
             .all()
         )
+
+    if administrators and not reset_existing:
+        print("Administrador existente preservado. Nenhuma senha foi alterada.")
+        return
+    if reset_existing and not administrators:
+        sys.exit("Nenhum administrador ativo para redefinir. Execute o instalador para cadastrar um usuário.")
 
     try:
         selected = select_admin(administrators) if administrators else None
@@ -127,7 +133,8 @@ def main():
             db.query(AuthSession).filter_by(user_id=administrator.id, revoked=False).update({"revoked": True})
         else:
             if db.query(User).filter_by(role="ADMINISTRADOR", active=True).first():
-                sys.exit("Um administrador foi criado durante a instalação. Execute o instalador novamente.")
+                print("Administrador existente preservado. Nenhuma senha foi alterada.")
+                return
             if db.query(User).filter_by(username=username).first():
                 sys.exit("Nome de usuário em uso. Execute novamente o instalador e escolha outro nome.")
             administrator = User(username=username, role="ADMINISTRADOR")
@@ -145,5 +152,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     # Compatibilidade com as instruções de instalação anteriores.
     parser.add_argument("--interativo", action="store_true", help=argparse.SUPPRESS)
-    parser.parse_args()
-    main()
+    parser.add_argument("--redefinir", action="store_true", help="Redefine a senha de um administrador existente.")
+    args = parser.parse_args()
+    main(reset_existing=args.redefinir)

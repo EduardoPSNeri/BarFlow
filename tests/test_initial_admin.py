@@ -23,9 +23,9 @@ def admin_db(tmp_path, monkeypatch):
         yield client
 
 
-def install_admin(answers):
+def install_admin(answers, *flags):
     return subprocess.run(
-        [sys.executable, str(ROOT / "scripts/criar_admin.py")],
+        [sys.executable, str(ROOT / "scripts/criar_admin.py"), *flags],
         env={**os.environ, "PYTHONUTF8": "1"},
         input=answers,
         capture_output=True,
@@ -39,7 +39,7 @@ def login(client, username, password):
     return client.post("/api/auth/login", json={"username": username, "password": password})
 
 
-def test_install_and_reinstall_require_manual_password(admin_db):
+def test_first_install_prompts_and_reinstall_preserves_password(admin_db):
     client = admin_db
     username, password, new_password = "admin-teste", "Teste1", "Teste2"
     assert install_admin("").returncode != 0
@@ -53,18 +53,18 @@ def test_install_and_reinstall_require_manual_password(admin_db):
     assert response.status_code == 200
     assert response.json()["user"]["must_change_password"] is False
 
-    assert install_admin("").returncode != 0
-    assert client.get("/api/auth/me").status_code == 200
-
-    repeated = install_admin(f"{password}\n{password}\n{new_password}\n{new_password}\n")
+    repeated = install_admin("")
     assert repeated.returncode == 0, repeated.stderr
-    assert "Escolha uma senha diferente da atual." in repeated.stdout
-    assert f"Senha atualizada para o administrador: {username}" in repeated.stdout
-    assert new_password not in repeated.stdout + repeated.stderr
+    assert "Administrador existente preservado" in repeated.stdout
+    assert "Confirme a nova senha" not in repeated.stdout
+    assert client.get("/api/auth/me").status_code == 200
+    assert login(client, username, password).status_code == 200
+
+    recovery = install_admin(f"{new_password}\n{new_password}\n", "--redefinir")
+    assert recovery.returncode == 0, recovery.stderr
     assert client.get("/api/auth/me").status_code == 401
     assert login(client, username, password).status_code == 401
     assert login(client, username, new_password).status_code == 200
-
 
 
 def test_windows_password_mask(admin_db, capsys):
@@ -95,8 +95,8 @@ def test_legacy_administrator_forced_rotation(admin_db):
     for current, new in [("incorreta", "SenhaForte123!"), (provisional, provisional)]:
         payload = {"current_password": current, "new_password": new}
         assert client.post("/api/auth/change-password", json=payload, headers=headers).status_code == 400
-    payload = {"current_password": provisional, "new_password": "SenhaForte123!"}
+    payload = {"current_password": provisional, "new_password": "Nova01"}
     assert client.post("/api/auth/change-password", json=payload, headers=headers).status_code == 200
     assert client.get("/api/auth/me").status_code == 401
-    assert login(client, "admin", "SenhaForte123!").status_code == 200
+    assert login(client, "admin", "Nova01").status_code == 200
     assert client.get("/api/tables").status_code == 200

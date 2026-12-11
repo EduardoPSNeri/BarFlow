@@ -109,24 +109,20 @@ try {
     }
 
     Remove-Item -LiteralPath $exe
-    do {
-        $newPassword = ([Guid]::NewGuid().ToString('N')).Substring(0, 6)
-    } while ($newPassword -eq $password)
-    $reinstall = @($password, $password, $newPassword, $newPassword) | cmd /d /c Instalar.bat
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+    Remove-Item Env:BARFLOW_NO_PAUSE
+    $reinstall = cmd /d /c "Instalar.bat < NUL"
+    $reinstallExit = $LASTEXITCODE
+    $env:BARFLOW_NO_PAUSE = '1'
+    if ($reinstallExit -ne 0 -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) {
         throw 'A reinstalação deveria recriar o executável.'
     }
     $messages = $reinstall -join "`n"
-    if (-not $messages.Contains("Senha atualizada para o administrador: $username") -or
-        $messages.Contains($password) -or $messages.Contains($newPassword)) {
-        throw 'A reinstalação deveria redefinir a senha sem exibir as credenciais.'
+    if (-not $messages.Contains("Administrador existente preservado") -or
+        $messages.Contains("Confirme a nova senha") -or $messages -match 'Press any key|Pressione qualquer tecla') {
+        throw 'A reinstalação deveria manter a senha e terminar sem pedir entrada.'
     }
 
-    $me = Invoke-WebRequest "$origin/api/auth/me" -WebSession $session -SkipHttpErrorCheck
-    if ($me.StatusCode -ne 401) { throw 'A sessão anterior deveria ser revogada.' }
-    $oldLogin = Invoke-WebRequest "$origin/api/auth/login" -SkipHttpErrorCheck -Method Post -ContentType 'application/json' -Body (@{username=$username; password=$password} | ConvertTo-Json -Compress)
-    if ($oldLogin.StatusCode -ne 401) { throw 'A senha anterior deveria ser recusada.' }
-    Invoke-RestMethod "$origin/api/auth/login" -WebSession $session -Method Post -ContentType 'application/json' -Body (@{username=$username; password=$newPassword} | ConvertTo-Json -Compress) | Out-Null
+    Invoke-RestMethod "$origin/api/auth/login" -WebSession $session -Method Post -ContentType 'application/json' -Body (@{username=$username; password=$password} | ConvertTo-Json -Compress) | Out-Null
     $tables = Invoke-RestMethod "$origin/api/tables" -WebSession $session
     if ($tables.Count -ne 2 -or $tables[1].number -ne 8 -or $tables[1].account.id -ne $opened.id) { throw 'A reinstalação não preservou os dados.' }
 } finally {
