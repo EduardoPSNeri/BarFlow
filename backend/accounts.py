@@ -27,7 +27,11 @@ ExpectedAccount = Annotated[int | None, Query(gt=0)]
 
 
 @router.get("/tables")
-def tables(user: User = Depends(require(Permission.TABLES)), db: Session = Depends(get_db)):
+def tables(
+    open_only: bool = False,
+    user: User = Depends(require(Permission.TABLES)),
+    db: Session = Depends(get_db),
+):
     query = (
         select(Table, Account)
         .outerjoin(
@@ -36,6 +40,8 @@ def tables(user: User = Depends(require(Permission.TABLES)), db: Session = Depen
         .options(selectinload(Account.items), selectinload(Account.payments).selectinload(Payment.refunds))
         .order_by(Table.number)
     )
+    if open_only:
+        query = query.where(Account.id.is_not(None))
     return [
         {
             "number": table.number,
@@ -44,6 +50,16 @@ def tables(user: User = Depends(require(Permission.TABLES)), db: Session = Depen
         }
         for table, account in db.execute(query)
     ]
+
+
+@router.post("/tables/open")
+def register_and_open_table(
+    body: TableIn,
+    user: User = Depends(require(Permission.SERVICE)),
+    db: Session = Depends(get_db),
+):
+    account = open_account(db, body.number, user.id, register_table=True)
+    return serialize_account(account, body.number)
 
 
 @router.post("/tables/{number}/open")

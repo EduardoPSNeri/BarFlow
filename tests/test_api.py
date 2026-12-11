@@ -381,3 +381,65 @@ def test_closed_cash_replay_payment_and_single_stock_debit(setup):
     assert client.get("/api/products").json()[0]["stock_qty"] == 2
     movements = client.get("/api/stock/movements").json()
     assert [row["delta"] for row in movements if row["account_id"] == account_id] == [-1]
+
+
+def test_operational_open_registers_or_reopens_table_atomically(setup):
+    req, client = setup
+    assert client.get("/api/tables?open_only=true").json() == []
+    payload = {"number": 17}
+    opened = req("POST", "/api/tables/open", payload)
+    assert opened.status_code == 200
+    first = opened.json()["id"]
+    assert req("POST", "/api/tables/open", payload).json()["id"] == first
+    assert [table["number"] for table in client.get("/api/tables?open_only=true").json()] == [17]
+
+    assert req("POST", f"/api/tables/17/cancel?account_id={first}", {"reason": "Abertura por engano"}).status_code == 200
+    assert client.get("/api/tables?open_only=true").json() == []
+    assert req("DELETE", "/api/tables/17").status_code == 200
+    second = req("POST", "/api/tables/open", payload).json()["id"]
+    assert second != first
+
+    product_id = req("POST", "/api/products", {
+        "name": "Cortesia", "price_cents": 0, "stock_qty": 1,
+    }).json()["id"]
+    assert req("POST", f"/api/tables/17/items?account_id={second}", {
+        "product_id": product_id, "qty": 1, "request_id": "mesa-cortesia",
+    }).status_code == 200
+    assert req("POST", f"/api/tables/17/close?account_id={second}").status_code == 200
+    assert client.get("/api/tables?open_only=true").json() == []
+    assert client.get("/api/reports/summary").json()["history"][0]["table_number"] == 17
+
+
+def test_daily_comparison_uses_same_local_hour_and_full_historical_days(setup, monkeypatch):
+    from datetime import datetime, timezone
+
+    from backend import reports
+    from backend.database import SessionLocal
+    from backend.models import CashExpense, CashShift, User
+
+    req, client = setup
+    monkeypatch.setattr(reports, "now", lambda: datetime(2026, 12, 8, 14, 0, tzinfo=timezone.utc))
+    assert req("POST", "/api/cash/open", {"starting_cash_cents": 0}).status_code == 200
+    with SessionLocal.begin() as db:
+        shift = db.query(CashShift).one()
+        user = db.query(User).one()
+        for day, hour, amount in [(6, 23, 100), (7, 2, 150), (7, 13, 250), (7, 16, 800), (8, 13, 600)]:
+            db.add(CashExpense(
+                cash_shift_id=shift.id, created_by=user.id,
+                created_at=datetime(2026, 12, day, hour, tzinfo=timezone.utc),
+                category="Compras", description="Despesa de teste", amount_cents=amount, method="pix",
+            ))
+
+    current = client.get("/api/reports/daily").json()
+    assert current["cutoff_local"] == "11:00"
+    assert current["current"]["date"] == "2026-12-08"
+    assert current["current"]["expenses_cents"] == 600
+    assert current["previous"]["date"] == "2026-12-07"
+    assert current["previous"]["expenses_cents"] == 250
+    assert len(current["sales_history"]) == 7
+
+    past = client.get("/api/reports/daily", params={"date": "2026-12-07"}).json()
+    assert past["cutoff_local"] is None
+    assert past["current"]["expenses_cents"] == 1050
+    assert past["previous"]["expenses_cents"] == 250
+    assert client.get("/api/reports/daily", params={"date": "2026-12-09"}).status_code == 400

@@ -113,17 +113,22 @@ def serialize_account(a: Account, number: int) -> dict:
     }
 
 
-def open_account(db: Session, number: int, user_id: int) -> Account:
-    table = db.query(Table).filter_by(number=number, active=True).first()
-    if not table:
+def open_account(db: Session, number: int, user_id: int, *, register_table: bool = False) -> Account:
+    table = db.query(Table).filter_by(number=number).first()
+    if not register_table and (table is None or not table.active):
         fail("Mesa inexistente ou inativa.", 404)
+    if table is None:
+        table = Table(number=number, active=True)
+        db.add(table)
+        db.flush()
     existing = active_account(db, number)
-    if existing:
+    if existing and table.active:
         return existing
-    a = Account(table_id=table.id, opened_by=user_id)
-    db.add(a)
+    table.active = True
+    account = existing or Account(table_id=table.id, opened_by=user_id)
+    db.add(account)
     db.commit()
-    return a
+    return account
 
 
 def audit(db: Session, user_id: int, action: str, subject: str, details: str) -> None:
