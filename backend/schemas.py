@@ -70,8 +70,13 @@ class CancelIn(BaseModel):
     ]
 
 
+Username = Annotated[
+    str, StringConstraints(min_length=3, max_length=60, pattern=r"^[a-zA-Z0-9._-]+$")
+]
+
+
 class UserIn(BaseModel):
-    username: str = Field(min_length=3, max_length=60, pattern=r"^[a-zA-Z0-9._-]+$")
+    username: Username
     password: str = Field(min_length=12, max_length=128)
     role: Literal["ADMINISTRADOR", "GERENTE", "CAIXA", "GARCOM", "ESTOQUISTA", "VISUALIZADOR"]
 

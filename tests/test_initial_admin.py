@@ -41,12 +41,13 @@ def login(client, username, password):
 
 def test_install_and_reinstall_require_manual_password(admin_db):
     client = admin_db
-    username, password, new_password = "admin-teste", "SenhaTesteInicial!", "SenhaTesteAlterada!"
+    username, password, new_password = "admin-teste", "Teste1", "Teste2"
     assert install_admin("").returncode != 0
     assert login(client, "admin", "admin").status_code == 401
 
-    first = install_admin(f"{username}\n{password}\n{password}\n")
+    first = install_admin(f"{username}\nTeste\nTeste\n{password}\n{password}\n")
     assert first.returncode == 0, first.stderr
+    assert "Use de 6 a 128 caracteres" in first.stdout
     assert password not in first.stdout + first.stderr
     response = login(client, username, password)
     assert response.status_code == 200
@@ -64,6 +65,15 @@ def test_install_and_reinstall_require_manual_password(admin_db):
     assert login(client, username, password).status_code == 401
     assert login(client, username, new_password).status_code == 200
 
+
+
+def test_windows_password_mask(admin_db, capsys):
+    from scripts.criar_admin import masked_password
+
+    # Digita sete caracteres, apaga o último e pressiona uma tecla especial e Enter.
+    keys = iter("Teste1x\b\x00;\r")
+    assert masked_password("Senha: ", lambda: next(keys)) == "Teste1"
+    assert capsys.readouterr().err == "Senha: *******\b \b\n"
 
 def test_legacy_administrator_forced_rotation(admin_db):
     from backend.database import SessionLocal

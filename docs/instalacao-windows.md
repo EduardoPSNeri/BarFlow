@@ -4,7 +4,7 @@
 
 1. Abra [Executável Windows no GitHub Actions](https://github.com/EduardoPSNeri/BarFlow/actions/workflows/windows-package.yml), selecione uma execução aprovada da revisão desejada e baixe o artefato **BarFlow-Windows-x64**. O GitHub pede login para baixar artefatos.
 2. Extraia todos os arquivos de `BarFlow-Windows-x64.zip` para uma pasta gravável e execute `Instalar.bat`. Se o download do GitHub vier em um ZIP externo com o mesmo nome, extraia também o ZIP interno.
-3. Na primeira instalação, escolha o nome de usuário e confirme a senha de 12 a 128 caracteres. Os caracteres da senha ficam ocultos no terminal. Abra `BarFlow.exe` ou o atalho **BarFlow** e entre com a conta que você cadastrou.
+3. Na primeira instalação, escolha o nome de usuário e confirme a senha de 6 a 128 caracteres. O terminal do Windows mostra um `*` por caractere digitado. Abra `BarFlow.exe` ou o atalho **BarFlow** e entre com a conta que você cadastrou.
 4. Use `Backup.bat` para criar uma cópia verificada. Para encerrar o serviço, feche a janela do BarFlow e execute `Parar.bat`. Fechar a janela mantém o serviço local em execução.
 
 `Instalar.bat` exibe o caminho de `BarFlow.exe` ao concluir. Se esse arquivo foi apagado, execute o instalador do pacote atualizado na mesma pasta para recriá-lo com o compilador .NET Framework 4.x x64 do Windows. Em cada reinstalação, digite e confirme uma senha nova para o administrador existente. Se houver mais de um administrador ativo, escolha a conta a atualizar. O banco é preservado, as sessões dessa conta são encerradas e os atalhos são atualizados.

@@ -18,8 +18,8 @@ Remove-Item -LiteralPath $exe
 Push-Location $folder
 try {
     $username = 'admin-teste'
-    $password = [Guid]::NewGuid().ToString()
-    $install = @($username, $password, 'confirmacao-incorreta', $password, $password) | cmd /d /c Instalar.bat
+    $password = ([Guid]::NewGuid().ToString('N')).Substring(0, 6)
+    $install = @($username, 'curta', 'curta', $password, 'confirmacao-incorreta', $password, $password) | cmd /d /c Instalar.bat
     if ($LASTEXITCODE -ne 0) { throw "Falha do instalador: $($install | Select-Object -Last 1)" }
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'A instalação não recriou BarFlow.exe.' }
     $messages = $install -join "`n"
@@ -103,7 +103,9 @@ try {
     }
 
     Remove-Item -LiteralPath $exe
-    $newPassword = [Guid]::NewGuid().ToString()
+    do {
+        $newPassword = ([Guid]::NewGuid().ToString('N')).Substring(0, 6)
+    } while ($newPassword -eq $password)
     $reinstall = @($password, $password, $newPassword, $newPassword) | cmd /d /c Instalar.bat
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) {
         throw 'A reinstalação deveria recriar o executável.'

@@ -1,22 +1,54 @@
 """Cadastra o primeiro administrador ou redefine sua senha durante a instalação."""
 
 import argparse
+import os
 import sys
 from getpass import getpass
 from pathlib import Path
 
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend.database import SessionLocal
 from backend.models import AuthSession, User
-from backend.schemas import UserIn
+from backend.schemas import Username
 from backend.security import hash_password, verify_password
 from backend.setup import initialize_schema
 
 
+USERNAME = TypeAdapter(Username)
+
+
+def masked_password(prompt, read_character):
+    print(prompt, end="", file=sys.stderr, flush=True)
+    characters = []
+    try:
+        while True:
+            character = read_character()
+            if character in ("\r", "\n"):
+                return "".join(characters)
+            if character == "\x03":
+                raise KeyboardInterrupt
+            if character == "\x1a":
+                raise EOFError
+            if character in ("\x00", "\xe0"):
+                read_character()
+            elif character == "\b" and characters:
+                characters.pop()
+                print("\b \b", end="", file=sys.stderr, flush=True)
+            elif character.isprintable():
+                characters.append(character)
+                print("*", end="", file=sys.stderr, flush=True)
+    finally:
+        print(file=sys.stderr, flush=True)
+
+
 def read_password(prompt):
     if sys.stdin.isatty():
+        if os.name == "nt" and sys.stderr.isatty():
+            from msvcrt import getwch
+
+            return masked_password(prompt, getwch)
         return getpass(prompt)
     # Em automação, o instalador recebe as respostas por um pipe privado.
     return input(prompt)
@@ -36,23 +68,23 @@ def select_admin(administrators):
 
 def prompt_password(previous_hash=None):
     while True:
-        password = read_password("Nova senha do administrador (12 a 128 caracteres): ")
+        password = read_password("Nova senha do administrador (6 a 128 caracteres): ")
         confirmation = read_password("Confirme a nova senha: ")
         if password != confirmation:
             print("As senhas não coincidem. Tente novamente.")
-        elif not 12 <= len(password) <= 128 or not password.strip():
-            print("Use de 12 a 128 caracteres, incluindo pelo menos um caractere além de espaços.")
+        elif not 6 <= len(password) <= 128 or not password.strip():
+            print("Use de 6 a 128 caracteres, incluindo pelo menos um caractere além de espaços.")
         elif previous_hash and verify_password(previous_hash, password):
             print("Escolha uma senha diferente da atual.")
         else:
             return password
 
 
-def prompt_new_admin():
+def prompt_username():
     while True:
         username = input("Nome de usuário do administrador: ").strip()
         try:
-            return UserIn(username=username, password=prompt_password(), role="ADMINISTRADOR")
+            return USERNAME.validate_python(username)
         except ValidationError:
             print("Use um usuário de 3 a 60 caracteres: letras, números, ponto, hífen ou sublinhado.")
 
@@ -74,8 +106,8 @@ def main():
             print(f"Defina uma nova senha para o administrador {username}.")
             password = prompt_password(selected.password_hash)
         else:
-            credentials = prompt_new_admin()
-            username, password = credentials.username, credentials.password
+            username = prompt_username()
+            password = prompt_password()
     except (EOFError, KeyboardInterrupt):
         sys.exit("Configuração cancelada. Execute o instalador novamente para definir a senha.")
 

@@ -16,7 +16,7 @@ python scripts/criar_admin.py --interativo
 python -m uvicorn backend.main:app --host 127.0.0.1 --port 3000
 ```
 
-Abra `http://127.0.0.1:3000/`. Entre com o usuário e a senha de 12 a 128 caracteres definidos no cadastro inicial. A variável `BARFLOW_DATA_DIR` permite escolher a pasta local. O padrão é `data/` na raiz.
+Abra `http://127.0.0.1:3000/`. Entre com o usuário e a senha de 6 a 128 caracteres definidos no cadastro inicial. A variável `BARFLOW_DATA_DIR` permite escolher a pasta local. O padrão é `data/` na raiz.
 
 ## Operação e suporte
 
