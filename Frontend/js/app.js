@@ -43,6 +43,12 @@ function notify(message,type='info'){
   let f=$('feedback');if(!f){alert(message);return;}f.className='notice '+type;f.textContent=message;f.hidden=false;f.setAttribute('role','status');
 }
 function element(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;}
+function businessDateTime(timestamp) {
+  if (!timestamp) return '—';
+  const utc = /(?:Z|[+-]\d{2}:\d{2})$/.test(timestamp) ? timestamp : timestamp + 'Z';
+  return new Date(utc).toLocaleString('pt-BR', {timeZone: 'America/Sao_Paulo'});
+}
+
 function labelContext(account){
   for(const e of document.querySelectorAll('[data-mesa]'))e.textContent=String(account.table_number).padStart(2,'0');
   for(const e of document.querySelectorAll('[data-comanda]'))e.textContent='#'+account.id;
@@ -57,6 +63,7 @@ function cart(account, refresh){let list=$('order-items');list.replaceChildren()
   if (can('service.admin')) {
     for (const [index, item] of account.items.entries()) {
       const cancel = element('button', 'Cancelar item', 'btn secondary');
+      cancel.prepend(icon('x-circle'));
       cancel.setAttribute('aria-label', 'Cancelar item ' + item.name);
       cancel.onclick = async () => {
         const reason = prompt('Motivo do cancelamento do item ' + item.name);
@@ -105,8 +112,11 @@ function cancelEmptyAccount(table) {
     try {
       await api(accountAction(table.number, 'cancel', table.account.id), 'POST', { reason });
       dialog.close();
+      if (sessionStorage.getItem('barflow-current-table') === String(table.number)) {
+        sessionStorage.removeItem('barflow-current-table');
+      }
       await tables();
-      $('tables').querySelector('[data-table="' + table.number + '"] button')?.focus();
+      $('open-table-number').focus();
       notify('Comanda cancelada.', 'good');
     } catch (error) {
       if (dialog.open) {
@@ -122,12 +132,9 @@ function cancelEmptyAccount(table) {
   dialog.showModal();
 }
 
-function tableState(table) {
-  if (!table.active) return 'inactive';
-  if (!table.account) return 'available';
-  if (!table.account.paid_cents && !table.account.items.length) return 'serving';
-  if (!table.account.due_cents) return 'paid';
-  return table.account.paid_cents ? 'partial' : 'serving';
+function tableState(account) {
+  if (account.items.length && account.due_cents === 0) return 'paid';
+  return account.paid_cents ? 'partial' : 'serving';
 }
 
 function occupiedTime(openedAt) {
@@ -136,89 +143,99 @@ function occupiedTime(openedAt) {
 }
 
 async function tables() {
-  const state = await api('/tables');
-  const active = state.filter(table => table.active);
-  const occupied = active.filter(table => table.account).length;
-  $('all-count').textContent = active.length;
-  $('busy-count').textContent = occupied;
-  $('free-count').textContent = active.length - occupied;
-  $('manage-tables').hidden = !can('service.admin');
-  $('add-table-form').onsubmit = async event => {
+  const list = $('tables');
+  const state = await api('/tables?open_only=true');
+  const form = $('open-table-form');
+  const numberField = $('open-table-number');
+  const openButton = form.querySelector('button');
+  $('busy-count').textContent = state.length;
+  $('paid-count').textContent = state.filter(table => tableState(table.account) === 'paid').length;
+  $('pending-total').textContent = money(state.reduce((sum, table) => sum + table.account.due_cents, 0));
+  form.hidden = !can('service.write');
+  form.onsubmit = async event => {
     event.preventDefault();
+    if (openButton.disabled) return;
+    const number = Number(numberField.value);
+    openButton.disabled = true;
     try {
-      await api('/tables', 'POST', {number: Number($('new-table-number').value)});
-      $('new-table-number').value = '';
+      const existing = state.some(table => table.number === number);
+      await api('/tables/open', 'POST', {number});
+      numberField.value = '';
+      $('table-search').value = '';
+      $('table-filter').value = '';
       await tables();
-      notify('Mesa cadastrada.', 'good');
-    } catch (error) { notify(error.message, 'warn'); }
+      notify(existing ? 'Mesa ' + number + ' já está em atendimento.' : 'Mesa ' + number + ' aberta.', 'good');
+      list.querySelector('[data-table="' + number + '"] a')?.focus();
+    } catch (error) {
+      notify(error.message, 'warn');
+    } finally {
+      openButton.disabled = false;
+    }
   };
-  const labels = {available:'Livre', serving:'Em uso', partial:'Parcial', paid:'Quitada', inactive:'Inativa'};
+
   function render() {
     const search = $('table-search').value.trim();
     const filter = $('table-filter').value;
     const sort = $('table-sort').value;
-    const visible = state.filter(table => (filter ? tableState(table) === filter : table.active) &&
-      String(table.number).padStart(2, '0').includes(search));
-    if (sort === 'time') visible.sort((a, b) => (a.account?.opened_at || 'Z').localeCompare(b.account?.opened_at || 'Z'));
-    if (sort === 'amount') visible.sort((a, b) => (b.account?.due_cents || 0) - (a.account?.due_cents || 0));
+    const visible = state.filter(table =>
+      (!filter || tableState(table.account) === filter) &&
+      String(table.number).padStart(2, '0').includes(search)
+    );
+    if (sort === 'time') visible.sort((a, b) => a.account.opened_at.localeCompare(b.account.opened_at));
+    if (sort === 'amount') visible.sort((a, b) => b.account.due_cents - a.account.due_cents);
 
-    $('tables').replaceChildren();
-    if (!visible.length) $('tables').append(element('p', 'Nenhuma mesa encontrada.', 'bf-empty'));
-    for (const table of visible) {
-      const account = table.account;
-      const status = tableState(table);
-      const card = element('article', undefined, 'tablecard');
-      card.dataset.table = table.number;
-      card.dataset.state = status;
-      const upper = element('div', undefined, 'tableupper');
-      upper.append(element('b', 'Mesa ' + String(table.number).padStart(2, '0')),
-        element('span', labels[status], 'status ' + (account ? 'busy' : table.active ? 'free' : 'inactive')));
-      card.append(upper);
-      if (account) {
-        card.append(element('p', 'Comanda #' + account.id + ' · ' + occupiedTime(account.opened_at)),
-          element('strong', money(account.total_cents)),
-          element('p', 'Saldo ' + money(account.due_cents)));
-        const actions = element('div', undefined, 'tablecard-actions');
-        for (const [label, page] of [['Pedidos', 'pedidos'], ['Pagamento', 'pagamentos']]) {
-          if (page === 'pagamentos' && !can('payments.write')) continue;
-          if (page === 'pedidos' && !can('service.write')) continue;
-          const link = element('a', label, 'btn secondary');
-          link.href = qs(page, table.number);
-          actions.append(link);
-        }
-        card.append(actions);
-        if (can('service.admin') && !account.items.length && !account.paid_cents) {
-          const cancel = element('button', 'Cancelar comanda', 'cancel-action');
-          cancel.onclick = () => cancelEmptyAccount(table);
-          card.append(cancel);
-        }
-      } else if (table.active) {
-        card.append(element('p', 'Sem comanda aberta'));
-        const open = element('button', 'Abrir mesa', 'btn');
-        open.onclick = async () => {
-          open.disabled = true;
-          try {
-            await api('/tables/' + table.number + '/open', 'POST');
-            sessionStorage.setItem('barflow-current-table', table.number);
-            location.href = qs('pedidos', table.number);
-          } catch (error) { notify(error.message, 'warn'); open.disabled = false; }
-        };
-        if (can('service.write')) card.append(open);
-        if (can('service.admin')) {
-          const hide = element('button', 'Ocultar mesa', 'cancel-action');
-          hide.onclick = async () => {
-            if (!confirm('Ocultar a mesa ' + table.number + '?')) return;
-            try { await api('/tables/' + table.number, 'DELETE'); await tables(); }
-            catch (error) { notify(error.message, 'warn'); }
-          };
-          card.append(hide);
-        }
-      } else {
-        card.append(element('p', 'Mesa indisponível para atendimento.'));
-      }
-      $('tables').append(card);
+    list.replaceChildren();
+    if (!visible.length) {
+      const empty = element('div', undefined, 'panel salon-empty');
+      empty.append(
+        icon('squares-four'),
+        element('h3', state.length ? 'Nenhuma mesa encontrada' : 'Nenhuma mesa aberta'),
+        element('p', state.length ? 'Ajuste a busca ou os filtros.' : 'As mesas aparecem aqui assim que uma comanda é aberta.', 'sub')
+      );
+      list.append(empty);
     }
+    const statusLabel = {serving: 'Em atendimento', partial: 'Parcial', paid: 'Quitada'};
+    for (const {number, account} of visible) {
+      const state = tableState(account);
+      const card = element('article', undefined, 'tablecard salon-card');
+      card.dataset.table = number;
+      card.dataset.state = state;
+      const upper = element('div', undefined, 'tableupper');
+      upper.append(element('h3', 'Mesa ' + String(number).padStart(2, '0')),
+        element('span', statusLabel[state], 'status'));
+      const meta = element('p', 'Comanda #' + account.id + ' · ' + occupiedTime(account.opened_at), 'table-meta');
+      meta.prepend(icon('clock'));
+      const totals = element('dl', undefined, 'table-totals');
+      for (const [label, amount] of [['Consumo', account.total_cents], ['Saldo', account.due_cents]]) {
+        const amountGroup = element('div');
+        amountGroup.append(element('dt', label), element('dd', money(amount)));
+        totals.append(amountGroup);
+      }
+      card.append(upper, meta, totals);
+      const actions = element('div', undefined, 'tablecard-actions');
+      for (const [label, page, symbol, permission] of [
+        ['Pedidos', 'pedidos', 'receipt', 'service.write'],
+        ['Pagamento', 'pagamentos', 'credit-card', 'payments.write'],
+      ]) {
+        if (!can(permission)) continue;
+        const link = element('a', label, state === 'paid' && page === 'pagamentos' ? 'btn' : 'btn secondary');
+        link.href = qs(page, number);
+        link.prepend(icon(symbol));
+        actions.append(link);
+      }
+      if (actions.childElementCount) card.append(actions);
+      if (can('service.admin') && !account.items.length && !account.paid_cents) {
+        const cancel = element('button', 'Cancelar comanda', 'table-cancel');
+        cancel.type = 'button';
+        cancel.prepend(icon('x-circle'));
+        cancel.onclick = () => cancelEmptyAccount({number, account});
+        card.append(cancel);
+      }
+      list.append(card);
+    }
+    list.setAttribute('aria-busy', 'false');
   }
+
   $('table-search').oninput = render;
   $('table-filter').onchange = render;
   $('table-sort').onchange = render;
@@ -290,6 +307,7 @@ function payRender(account, refresh){
     const available = payment.applied_cents - payment.refunded_cents;
     if (can('cash.admin') && available > 0) {
       const refund = element('button', 'Estornar', 'btn secondary');
+      refund.prepend(icon('arrow-counter-clockwise'));
       refund.onclick = async () => {
         const value = prompt('Valor do estorno em reais', (available / 100).toFixed(2).replace('.', ','));
         if (value === null) return;
@@ -318,7 +336,7 @@ function cents(value, allowZero = false) {
   return result;
 }
 async function payments(){
-  const selector=$('payment-table-select');const listed=(await api('/tables')).filter(t=>t.active&&t.account);
+  const selector=$('payment-table-select');const listed=await api('/tables?open_only=true');
   selector.replaceChildren();let first=element('option','Selecione uma mesa');first.value='';selector.append(first);
   for(const t of listed){const o=element('option','Mesa '+t.number+' — saldo '+money(t.account.due_cents));o.value=t.number;selector.append(o);}
   $('payment-table-hint').textContent=listed.length?listed.length+' comanda(s) aberta(s).':'Nenhuma comanda aberta. Abra uma mesa e registre pedidos.';
@@ -384,6 +402,7 @@ async function stock() {
       product.track_stock ? 'Sim' : 'Não', product.active ? 'Ativo' : 'Inativo', '']);
     if (canManage) {
       const change = element('button', 'Editar', 'btn secondary');
+      change.prepend(icon('pencil-simple'));
       change.setAttribute('aria-label', 'Editar ' + product.name);
       change.onclick = () => edit(product);
       list.lastElementChild.lastElementChild.append(change);
@@ -476,65 +495,6 @@ async function cash(){
   $('cash-close-form').onsubmit=async e=>{e.preventDefault();try{const r=await api('/cash/close','POST',{shift_id:current.id,counted_cash_cents:centsOrZero($('cash-end').value),difference_reason:$('cash-reason').value.trim()||null});alert('Caixa fechado. Previsto: '+money(r.expected_cents)+' · Diferença: '+money(r.difference_cents));location.reload();}catch(err){notify(err.message,'warn');}};
 }
 function centsOrZero(s){return cents(s, true);}
-async function reports(){
-  const businessDateTime = (timestamp) => timestamp
-    ? new Date(timestamp + 'Z').toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })
-    : '—';
-  const data=await api('/reports/summary');$('closed-count').textContent=data.closed_accounts;$('report-sales').textContent=money(data.gross_sales_cents);
-  $('open-count').textContent=data.open_accounts;$('today-sales').textContent=money(data.today_sales_cents);
-  for(const method of ['pix','dinheiro'])$(method+'-report').textContent=money(data.payments_cents[method]);
-  $('cartao-report').textContent=money(data.payments_cents.cartao + data.payments_cents.credito + data.payments_cents.debito);
-  $('report-list').replaceChildren();for(const row of data.history)tableRow($('report-list'),['#'+row.id,'Mesa '+row.table_number,money(row.total_cents),businessDateTime(row.closed_at)]);
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
-  $('report-start').value = today;
-  $('report-end').value = today;
-  const periodForm = $('report-period');
-  const consult = periodForm.querySelector('button[type="submit"]');
-  const exportLink = $('report-export');
-  async function draw(){const start=$('report-start').value,end=$('report-end').value;
-    const data=await api('/reports/finance?start='+encodeURIComponent(start)+'&end='+encodeURIComponent(end));
-    $('period-in').textContent=money(data.total_receipts_cents);$('period-out').textContent=money(data.total_expenses_cents);
-    $('period-refunds').textContent=money(data.total_refunds_cents);
-    $('period-ticket').textContent=money(data.average_ticket_cents);
-    const leaders = $('top-products');
-    leaders.replaceChildren();
-    for (const product of data.top_products) {
-      const row = element('div', undefined, 'summaryrow');
-      const bar = document.createElement('meter');
-      bar.min = 0;
-      bar.max = data.top_products[0].qty;
-      bar.value = product.qty;
-      bar.setAttribute('aria-label', product.name + ' — unidades vendidas');
-      row.append(element('span', product.name), bar, element('strong', String(product.qty)));
-      leaders.append(row);
-    }
-    if (!leaders.childElementCount) leaders.append(element('p', 'Nenhuma venda encerrada no período.', 'sub'));
-    $('period-net').textContent=money(data.net_operations_cents);$('period-closed').textContent=money(data.closed_sales_cents);
-    $('period-ledger').replaceChildren();
-    for(const r of data.rows)tableRow($('period-ledger'),[businessDateTime(r.created_at),r.kind==='entrada'?'ENTRADA':'SAÍDA',r.description,r.method,(r.kind==='saida'?'- ':'+ ')+money(r.amount_cents)]);
-    if(!data.rows.length)tableRow($('period-ledger'),['Sem movimentações no período','','','','']);
-    exportLink.href = '/api/reports/finance/csv?' + new URLSearchParams({ start: data.start, end: data.end });
-    exportLink.hidden = false;
-  }
-  async function consultPeriod() {
-    if (consult.disabled) return;
-    consult.disabled = true;
-    exportLink.hidden = true;
-    try {
-      await draw();
-      $('feedback').hidden = true;
-    } catch (error) {
-      notify(error.message, 'warn');
-    } finally {
-      consult.disabled = false;
-    }
-  }
-  periodForm.onsubmit = (event) => {
-    event.preventDefault();
-    consultPeriod();
-  };
-  await consultPeriod();
-}
 async function users(){let users=await api('/users');for(const u of users)tableRow($('user-list'),[u.username,u.role,u.active?'Ativo':'Inativo']);
   $('user-form').onsubmit=async e=>{e.preventDefault();try{await api('/users','POST',{username:$('new-username').value,password:$('new-password').value,role:$('new-role').value});location.reload();}catch(err){notify(err.message,'warn');}};
 }
@@ -579,16 +539,19 @@ async function init(){try{
     else notify('Seu perfil não tem acesso às telas operacionais.', 'warn');
     return;
   }
-  for (const [id, permission] of [['nav-mesas','tables.read'],['nav-pedidos','service.write'],['nav-pagamentos','payments.write']]) {
-    if ($(id) && !can(permission)) $(id).hidden = true;
-  }
   for (const control of document.querySelectorAll('[data-permission]')) {
     control.hidden = !can(control.dataset.permission);
   }
   setupNavigation(page);
   void setupCashBadge();
   for(const id of ['reset-demo'])$(id)?.remove();const logout=$('logout-demo');if(logout){logout.onclick=async()=>{try{await api('/auth/logout','POST');}finally{sessionStorage.removeItem('barflow-csrf');location.assign('login.html');}};}
-  for(const id of ['nav-pedidos','nav-pagamentos'])if($(id)&&tableNo)$(id).href=qs(id==='nav-pedidos'?'pedidos':'pagamentos',tableNo);
-  if(page==='mesas')await tables();if(page==='pedidos')await orders();if(page==='pagamentos')await payments();if(page==='estoque')await stock();if(page==='caixa')await cash();if(page==='relatorios')await reports();if(page==='usuarios')await users();if(page==='auditoria')await auditHistory();
+  if (page === 'mesas') {
+    const mobile = matchMedia('(max-width: 620px)');
+    const filters = $('salon-filters');
+    filters.open = !mobile.matches;
+    mobile.addEventListener('change', () => { filters.open = !mobile.matches; });
+    await tables();
+  }
+  if(page==='pedidos')await orders();if(page==='pagamentos')await payments();if(page==='estoque')await stock();if(page==='caixa')await cash();if(page==='relatorios')await reports();if(page==='usuarios')await users();if(page==='auditoria')await auditHistory();
 }catch(e){notify('⚠ '+e.message,'warn');}}
 document.addEventListener('DOMContentLoaded',init);

@@ -31,12 +31,16 @@ try {
     if ((Invoke-RestMethod "$origin/health").status -ne 'ok') { throw 'API indisponível.' }
     if ((Invoke-WebRequest "$origin/login.html").Content -notmatch 'BarFlow') { throw 'Interface ausente.' }
     if ((Invoke-WebRequest "$origin/js/app.js").StatusCode -ne 200) { throw 'JavaScript ausente.' }
+    if ((Invoke-WebRequest "$origin/js/reports.js").StatusCode -ne 200) { throw 'Dashboard ausente.' }
+    if ((Invoke-WebRequest "$origin/css/barflow-icons.woff").StatusCode -ne 200) { throw 'Fonte de ícones ausente.' }
     if (-not (Test-Path -LiteralPath (Join-Path $database 'barflow.db'))) { throw 'Banco está fora da pasta de dados esperada.' }
 
     $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
     $auth = Invoke-RestMethod "$origin/api/auth/login" -WebSession $session -Method Post -ContentType 'application/json' -Body (@{username=$username; password=$password} | ConvertTo-Json -Compress)
     if ($auth.user.must_change_password) { throw 'A senha escolhida deveria estar ativa desde o primeiro acesso.' }
-    Invoke-RestMethod "$origin/api/tables" -WebSession $session -Headers @{ 'X-CSRF-Token' = $auth.csrf_token } -Method Post -ContentType 'application/json' -Body '{"number":7}' | Out-Null
+    $daily = Invoke-RestMethod "$origin/api/reports/daily" -WebSession $session
+    if ($daily.sales_history.Count -ne 7) { throw 'Comparação diária indisponível.' }
+    Invoke-RestMethod "$origin/api/tables/open" -WebSession $session -Headers @{ 'X-CSRF-Token' = $auth.csrf_token } -Method Post -ContentType 'application/json' -Body '{"number":7}' | Out-Null
 
     $shell = New-Object -ComObject WScript.Shell
     foreach ($location in @('Desktop', 'Programs')) {

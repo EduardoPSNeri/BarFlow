@@ -58,6 +58,7 @@ jobs:
         run: |
           node --check Frontend/js/app.js
           node --check Frontend/js/workspace.js
+          node --check Frontend/js/reports.js
 
   windows-smoke:
     name: Instalação de código-fonte no Windows
