@@ -132,6 +132,53 @@ function cancelEmptyAccount(table) {
   dialog.showModal();
 }
 
+function openTransfer(number, account) {
+  const dialog = $('transfer-dialog');
+  const form = $('transfer-form');
+  const destination = $('transfer-destination');
+  const errorPanel = $('transfer-error');
+  const confirm = form.querySelector('button[type="submit"]');
+  const back = $('transfer-back');
+
+  form.reset();
+  errorPanel.hidden = true;
+  $('transfer-context').textContent = 'Mesa ' + number + ' · Comanda #' + account.id;
+  back.onclick = () => dialog.close();
+  dialog.oncancel = event => {
+    if (confirm.disabled) event.preventDefault();
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (confirm.disabled) return;
+    confirm.disabled = back.disabled = destination.disabled = true;
+    errorPanel.hidden = true;
+    try {
+      const result = await submitOnce(accountAction(number, 'transfer', account.id), {
+        destination_number: Number(destination.value),
+      });
+      if (sessionStorage.getItem('barflow-current-table') === String(number)) {
+        sessionStorage.setItem('barflow-current-table', result.table_number);
+      }
+      dialog.close();
+      $('table-search').value = '';
+      $('table-filter').value = '';
+      await tables();
+      $('tables').querySelector('[data-table="' + result.table_number + '"] a')?.focus();
+      notify('Comanda #' + account.id + ' transferida para a mesa ' + result.table_number + '.', 'good');
+    } catch (error) {
+      if (dialog.open) {
+        errorPanel.textContent = error.message;
+        errorPanel.hidden = false;
+      } else {
+        notify(error.message, 'warn');
+      }
+    } finally {
+      confirm.disabled = back.disabled = destination.disabled = false;
+    }
+  };
+  dialog.showModal();
+}
+
 function tableState(account) {
   if (account.items.length && account.due_cents === 0) return 'paid';
   return account.paid_cents ? 'partial' : 'serving';
@@ -224,13 +271,22 @@ async function tables() {
         actions.append(link);
       }
       if (actions.childElementCount) card.append(actions);
+      const tools = element('div', undefined, 'table-tools');
+      if (can('service.write')) {
+        const transfer = element('button', 'Transferir mesa', 'table-tool');
+        transfer.type = 'button';
+        transfer.prepend(icon('arrows-left-right'));
+        transfer.onclick = () => openTransfer(number, account);
+        tools.append(transfer);
+      }
       if (can('service.admin') && !account.items.length && !account.paid_cents) {
-        const cancel = element('button', 'Cancelar comanda', 'table-cancel');
+        const cancel = element('button', 'Cancelar comanda', 'table-tool');
         cancel.type = 'button';
         cancel.prepend(icon('x-circle'));
         cancel.onclick = () => cancelEmptyAccount({number, account});
-        card.append(cancel);
+        tools.append(cancel);
       }
+      if (tools.childElementCount) card.append(tools);
       list.append(card);
     }
     list.setAttribute('aria-busy', 'false');
@@ -515,7 +571,7 @@ async function passwordChange(){
 async function auditHistory() {
   const [events, diagnostic] = await Promise.all([api('/audit'), api('/diagnostics')]);
   $('diagnostic').textContent = 'SQLite ativo · esquema ' + diagnostic.schema_version + ' · ' + diagnostic.journal_mode.toUpperCase() + ' · ' + diagnostic.free_storage_mib + ' MiB livres';
-  const names = {'product.price': 'Alteração de preço', 'setting.update': 'Configuração', 'user.create': 'Usuário criado'};
+  const names = {'product.price': 'Alteração de preço', 'setting.update': 'Configuração', 'user.create': 'Usuário criado', 'account.transfer': 'Transferência de mesa'};
   if (!events.length) tableRow($('audit-list'), ['Sem alterações registradas']);
   for (const event of events) tableRow($('audit-list'), [
     businessDateTime(event.created_at), event.actor_id, names[event.action] || event.action, event.subject, event.details

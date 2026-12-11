@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .database import get_db
 from .models import Account, OrderItem, Payment, Table, User, now
-from .schemas import CancelIn, ItemIn, PayIn, TableIn
+from .schemas import CancelIn, ItemIn, PayIn, TableIn, TransferIn
 from .permissions import Permission
 from .security import require
 from .services import (
@@ -20,6 +20,7 @@ from .services import (
     paid_cents,
     require_account,
     serialize_account,
+    transfer_account,
 )
 
 router = APIRouter(prefix="/api", tags=["accounts"])
@@ -98,6 +99,17 @@ def payment(
         "applied_cents": p.applied_cents,
         "change_cents": p.change_cents,
     }
+
+
+@router.post("/tables/{number}/transfer")
+def transfer(
+    number: int,
+    body: TransferIn,
+    account_id: Annotated[int, Query(gt=0)],
+    user: User = Depends(require(Permission.SERVICE)),
+    db: Session = Depends(get_db),
+):
+    return transfer_account(db, number, account_id, body, user.id)
 
 
 @router.post("/tables/{number}/close")

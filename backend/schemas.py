@@ -85,6 +85,11 @@ class TableIn(BaseModel):
     number: int = Field(ge=1, le=9999)
 
 
+class TransferIn(BaseModel):
+    destination_number: int = Field(ge=1, le=9999)
+    request_id: str = Field(min_length=8, max_length=100)
+
+
 class ExpenseIn(BaseModel):
     request_id: str | None = Field(default=None, min_length=8, max_length=100)
     description: Annotated[

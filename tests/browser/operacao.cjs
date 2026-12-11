@@ -144,6 +144,21 @@ async function main() {
     assert.ok(payments[0].applied_cents > 0);
     assert.ok(payments[1].change_cents > 0);
     if (folder) await page.screenshot({ path: path.join(folder, 'pagamentos.png') });
+    await page.goto(url + '/index.html');
+    await inactive.getByRole('button', {name: 'Transferir mesa'}).click();
+    const transfer = page.locator('#transfer-dialog');
+    await transfer.locator('#transfer-destination').fill('4');
+    await transfer.getByRole('button', {name: 'Confirmar transferência'}).click();
+    await transfer.getByRole('alert').filter({hasText: 'já tem uma comanda aberta'}).waitFor();
+    await transfer.locator('#transfer-destination').fill('19');
+    await transfer.getByRole('button', {name: 'Confirmar transferência'}).click();
+    const moved = page.locator('[data-table="19"]');
+    await moved.waitFor();
+    await inactive.waitFor({state: 'detached'});
+    await moved.getByRole('link', {name: 'Pagamento', exact: true}).click();
+    await page.locator('#payment-list tr').nth(1).waitFor();
+    assert.equal(await page.locator('#payment-list tr').count(), 2);
+
     page.once('dialog', dialog => dialog.accept());
     const closed = page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes('/close?'));
     await page.locator('#closebutton').click();
@@ -151,6 +166,7 @@ async function main() {
     await page.waitForURL('**/index.html');
     await page.locator('[data-table="15"]').waitFor();
     assert.equal(await inactive.count(), 0);
+    assert.equal(await moved.count(), 0);
     await page.goto(url + '/relatorios.html');
     await page.locator('#daily-comparison .daily-card').first().waitFor();
     assert.equal(await page.locator('#daily-comparison .daily-card').count(), 5);

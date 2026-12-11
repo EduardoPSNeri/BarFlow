@@ -219,8 +219,9 @@ a { color: var(--active-text); }
 .table-totals dd { margin: 2px 0 0; font-weight: 750; overflow-wrap: anywhere; }
 .tablecard-actions { gap: 6px; }
 .tablecard-actions .btn, .tablecard-actions .btn.secondary { flex: 1 1 auto; font-size: .8rem; padding: 6px; min-height: 44px; }
-.salon-card .table-cancel { width: auto; min-height: 44px; padding: 0 8px; margin: 0; background: transparent; border: 0; color: var(--muted); justify-self: start; display: inline-flex; gap: 6px; align-items: center; }
-.salon-card .table-cancel:hover { background: var(--control); }
+.table-tools { display: flex; flex-wrap: wrap; gap: 4px; }
+.salon-card .table-tool { width: auto; min-height: 44px; padding: 0 8px; margin: 0; background: transparent; border: 0; color: var(--muted); justify-self: start; display: inline-flex; gap: 6px; align-items: center; }
+.salon-card .table-tool:hover { background: var(--control); }
 .salon-empty { grid-column: 1 / -1; padding: 28px 16px; text-align: center; }
 .salon-empty > .ui-icon { font-size: 30px; color: var(--active-text); }
 .salon-empty h3 { font-size: 1rem; margin: 8px 0 5px; }
@@ -306,3 +307,7 @@ a { color: var(--active-text); }
   .salon-metrics > div { padding-inline-start: 7px; }
   .salon-metrics .metricicon { display: none; }
 }
+
+#transfer-dialog { width: min(440px, calc(100% - 32px)); color: var(--text); }
+#transfer-dialog::backdrop { background: #102b3d80; }
+#transfer-context { margin-bottom: 16px; }

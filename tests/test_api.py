@@ -443,3 +443,52 @@ def test_daily_comparison_uses_same_local_hour_and_full_historical_days(setup, m
     assert past["current"]["expenses_cents"] == 1050
     assert past["previous"]["expenses_cents"] == 250
     assert client.get("/api/reports/daily", params={"date": "2026-12-09"}).status_code == 400
+
+
+def test_transfer_keeps_partial_payment_and_original_ledger_table(setup):
+    req, client = setup
+    assert req("POST", "/api/cash/open", {"starting_cash_cents": 0}).status_code == 200
+    product_id = req("POST", "/api/products", {
+        "name": "Suco", "price_cents": 1800, "stock_qty": 2,
+    }).json()["id"]
+    account_id = req("POST", "/api/tables/open", {"number": 2}).json()["id"]
+    assert req("POST", "/api/tables/2/items", {
+        "product_id": product_id, "qty": 1, "request_id": "pedido-transferir",
+    }).status_code == 200
+    assert req("POST", "/api/tables/2/payments", {
+        "method": "pix", "received_cents": 700, "request_id": "pix-na-origem",
+    }).status_code == 200
+    previous = client.get("/api/tables/2/account").json()
+
+    occupied = req("POST", "/api/tables/open", {"number": 3}).json()
+    path = f"/api/tables/2/transfer?account_id={account_id}"
+    transfer = {"destination_number": 3, "request_id": "transferencia-bloqueada"}
+    assert req("POST", path, transfer).status_code == 400
+    assert client.get("/api/tables/2/account").json() == previous
+    assert client.get("/api/tables/3/account").json()["id"] == occupied["id"]
+
+    transfer = {"destination_number": 42, "request_id": "transferencia-confirmada"}
+    response = req("POST", path, transfer)
+    assert response.status_code == 200
+    assert response.json() == {"id": account_id, "table_number": 42}
+    assert req("POST", path, transfer).json() == response.json()
+    assert req("POST", path, {**transfer, "destination_number": 43}).status_code == 409
+    assert client.get("/api/tables/2/account").status_code == 404
+    assert client.get("/api/tables/42/account").json() == {**previous, "table_number": 42}
+
+    assert req("POST", "/api/tables/42/payments", {
+        "method": "pix", "received_cents": 1100, "request_id": "pix-no-destino",
+    }).status_code == 200
+    ledger = client.get("/api/cash/ledger").json()
+    assert ledger["total_receipts_cents"] == 1800
+    descriptions = {line["amount_cents"]: line["description"] for line in ledger["rows"]}
+    assert descriptions[700].endswith("Mesa 2")
+    assert descriptions[1100].endswith("Mesa 42")
+    events = [event for event in client.get("/api/audit").json() if event["action"] == "account.transfer"]
+    assert len(events) == 1
+    assert events[0]["subject"] == str(account_id)
+    assert events[0]["details"] == "Mesa 2 → Mesa 42"
+    assert events[0]["actor_id"] > 0
+    assert req("POST", f"/api/tables/42/close?account_id={account_id}").status_code == 200
+    assert client.get("/api/reports/summary").json()["gross_sales_cents"] == 1800
+    assert client.get("/api/products").json()[0]["stock_qty"] == 1

@@ -48,6 +48,22 @@
     </div>
     <div id="tables" class="tables" aria-label="Mesas abertas" aria-busy="true"></div>
    </section>
+   <dialog id="transfer-dialog" class="panel formblock" aria-labelledby="transfer-title">
+    <form id="transfer-form">
+      <h2 id="transfer-title">Transferir mesa</h2>
+      <p id="transfer-context" class="sub"></p>
+      <div class="field">
+        <label for="transfer-destination">Número da mesa de destino</label>
+        <input id="transfer-destination" type="number" inputmode="numeric" min="1" max="9999" required autofocus>
+        <small>Escolha uma mesa sem comanda aberta.</small>
+      </div>
+      <p id="transfer-error" class="notice warn" role="alert" hidden></p>
+      <div class="actions">
+        <button id="transfer-back" class="btn secondary" type="button">Voltar</button>
+        <button class="btn" type="submit"><span class="ui-icon ico-arrows-left-right" aria-hidden="true"></span>Confirmar transferência</button>
+      </div>
+    </form>
+   </dialog>
    <dialog id="cancel-account-dialog" class="panel formblock" aria-labelledby="cancel-account-title">
     <form id="cancel-account-form">
       <h2 id="cancel-account-title">Cancelar comanda vazia</h2>

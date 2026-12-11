@@ -8,7 +8,7 @@ from .backup import backup_database
 from .database import Base, DB_PATH, engine
 from . import models  # Registra os modelos também quando iniciado por scripts.
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def initialize_schema() -> None:
@@ -26,6 +26,8 @@ def initialize_schema() -> None:
             backup_database(DB_PATH, DB_PATH.parent / "backups" / f"pre-v{version}-{stamp}.db")
 
         additions = {
+            "audit_events": {"request_id": "VARCHAR(100)"},
+            "payments": {"table_number": "INTEGER"},
             "users": {"must_change_password": "BOOLEAN NOT NULL DEFAULT 0"},
             "cash_expenses": {
                 "idempotency_key": "VARCHAR(100)",
@@ -49,12 +51,22 @@ def initialize_schema() -> None:
                         connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
         Base.metadata.create_all(connection)
+        connection.exec_driver_sql("""
+            UPDATE payments
+               SET table_number = (
+                   SELECT tables.number FROM accounts
+                   JOIN tables ON tables.id = accounts.table_id
+                   WHERE accounts.id = payments.account_id
+               )
+             WHERE table_number IS NULL
+        """)
         for statement in (
             "CREATE INDEX IF NOT EXISTS ix_accounts_closed_at ON accounts (status, closed_at)",
             "CREATE INDEX IF NOT EXISTS ix_payments_created_at ON payments (created_at)",
             "CREATE INDEX IF NOT EXISTS ix_cash_expenses_created_at ON cash_expenses (created_at)",
             "CREATE INDEX IF NOT EXISTS ix_cash_shifts_opened_at ON cash_shifts (opened_at)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_open_cash_shift ON cash_shifts (status) WHERE status = 'OPEN'",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_audit_request ON audit_events (request_id)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_request ON stock_movements (idempotency_key)",
             "CREATE INDEX IF NOT EXISTS ix_order_items_product ON order_items (product_id)",
             "CREATE INDEX IF NOT EXISTS ix_cash_expenses_payment_id ON cash_expenses (payment_id)",

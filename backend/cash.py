@@ -49,16 +49,17 @@ def money_totals(pays, expenses, start=0):
 def ledger_rows(db, pays, expenses):
     rows = []
     table_numbers = {}
-    if pays:
+    unknown_origin = {payment.account_id for payment in pays if payment.table_number is None}
+    if unknown_origin:
         table_numbers = dict(
             db.execute(
                 select(Account.id, Table.number)
                 .join(Table, Table.id == Account.table_id)
-                .where(Account.id.in_({payment.account_id for payment in pays}))
+                .where(Account.id.in_(unknown_origin))
             ).all()
         )
     for p in pays:
-        table_number = table_numbers.get(p.account_id, "?")
+        table_number = p.table_number or table_numbers.get(p.account_id, "?")
         rows.append(
             {
                 "id": "P" + str(p.id),

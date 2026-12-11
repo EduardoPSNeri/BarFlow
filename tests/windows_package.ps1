@@ -40,7 +40,9 @@ try {
     if ($auth.user.must_change_password) { throw 'A senha escolhida deveria estar ativa desde o primeiro acesso.' }
     $daily = Invoke-RestMethod "$origin/api/reports/daily" -WebSession $session
     if ($daily.sales_history.Count -ne 7) { throw 'Comparação diária indisponível.' }
-    Invoke-RestMethod "$origin/api/tables/open" -WebSession $session -Headers @{ 'X-CSRF-Token' = $auth.csrf_token } -Method Post -ContentType 'application/json' -Body '{"number":7}' | Out-Null
+    $opened = Invoke-RestMethod "$origin/api/tables/open" -WebSession $session -Headers @{ 'X-CSRF-Token' = $auth.csrf_token } -Method Post -ContentType 'application/json' -Body '{"number":7}'
+    $moved = Invoke-RestMethod "$origin/api/tables/7/transfer?account_id=$($opened.id)" -WebSession $session -Headers @{ 'X-CSRF-Token' = $auth.csrf_token } -Method Post -ContentType 'application/json' -Body '{"destination_number":8,"request_id":"windows-transfer-smoke"}'
+    if ($moved.id -ne $opened.id -or $moved.table_number -ne 8) { throw 'A comanda não foi transferida.' }
 
     $shell = New-Object -ComObject WScript.Shell
     foreach ($location in @('Desktop', 'Programs')) {
@@ -99,7 +101,7 @@ try {
         throw 'Deveria haver só uma instância após reabrir.'
     }
     $tables = Invoke-RestMethod "$origin/api/tables" -WebSession $session
-    if ($tables.Count -ne 1 -or $tables[0].number -ne 7) { throw 'A mesa não foi preservada.' }
+    if ($tables.Count -ne 2 -or $tables[1].number -ne 8 -or $tables[1].account.id -ne $opened.id) { throw 'A mesa não foi preservada.' }
 
     cmd /d /c Backup.bat
     if ($LASTEXITCODE -ne 0 -or (Get-ChildItem "$database/backups/*.db").Count -ne 1) {
@@ -126,7 +128,7 @@ try {
     if ($oldLogin.StatusCode -ne 401) { throw 'A senha anterior deveria ser recusada.' }
     Invoke-RestMethod "$origin/api/auth/login" -WebSession $session -Method Post -ContentType 'application/json' -Body (@{username=$username; password=$newPassword} | ConvertTo-Json -Compress) | Out-Null
     $tables = Invoke-RestMethod "$origin/api/tables" -WebSession $session
-    if ($tables.Count -ne 1 -or $tables[0].number -ne 7) { throw 'A reinstalação não preservou os dados.' }
+    if ($tables.Count -ne 2 -or $tables[1].number -ne 8 -or $tables[1].account.id -ne $opened.id) { throw 'A reinstalação não preservou os dados.' }
 } finally {
     if (Test-Path '.venv\Scripts\python.exe') { cmd /d /c Parar.bat }
     Pop-Location

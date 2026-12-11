@@ -8,6 +8,8 @@
 6. Para corrigir um item ou pagamento, procure um gerente ou administrador e informe o motivo. Um estorno é um registro interno e a devolução deve ser feita pelo meio original.
 7. Em **Caixa**, confira o extrato antes de fechar. O responsável informa quanto contou em dinheiro e preenche a justificativa quando houver diferença.
 
+Para mudar um atendimento de lugar, selecione **Transferir mesa** no cartão da comanda, informe o número da mesa de destino e confirme. A comanda passa para o novo número com os pedidos, os pagamentos e o saldo. Uma mesa com comanda aberta é recusada. Consulte o registro da movimentação em **Auditoria**.
+
 Nos **Relatórios**, use Hoje, 7 dias, 30 dias ou escolha datas. A comparação diária toma o último dia do período e o dia anterior. Para hoje, compara até o mesmo horário nos dois dias, em Brasília.
 
 Se o envio ficar sem confirmação, mantenha a mesma aba e reenvie os mesmos valores. Troque de ação somente depois de confirmar o resultado no histórico.
